@@ -382,11 +382,10 @@ T310).
   files (decision T316): a name is an element, drawn with its variant of
   the flavor's atlas set (camelot's `-c60`) over the default set's, at 1x;
   a variant's own name is drawn as itself. Where the tables cannot be read,
-  the engine's recorded atlases are drawn. An atlas with nine-slice margins
-  (`UiTextureAtlasElementSliceData`: left, top, right, bottom in its
-  pixels, the middle stretched or tiled) is drawn in pieces: its corners as
-  they are, at the region's scale, its edges and middle filled; an atlas
-  that tiles repeats at its size instead of stretching.
+  the engine's recorded atlases are drawn. An atlas's nine-slice margins
+  (`UiTextureAtlasElementSliceData`) slice the texture it is set on, as
+  **Slicing** below says; an atlas that tiles repeats at its size instead
+  of stretching.
   The API's atlases (`C_Texture.GetAtlasInfo`, `GetAtlasExists`, a
   texture's atlas size) are the installation's tables' too (decision
   T472), chosen as the API chooses: the flavor's set over the default's,
@@ -692,6 +691,30 @@ or Vulkan natively, WebGPU or WebGL 2 in the browser.
   `"CLAMPTOBLACKADDITIVE"` and `"CLAMPTOWHITE"`, taken as `"CLAMP"`; where
   `SetTexCoord`'s other end and a reversed status bar's fill place the
   copies.
+- **Slicing** (decision T671): a texture with slice margins
+  (`SetTextureSliceMargins(left, top, right, bottom)`, or the atlas
+  `SetAtlas` set) is drawn in nine pieces. The margins count the picture's
+  pixels, the picture being its part of the file (`SetTexCoord`'s
+  sub-rectangle, an atlas's region; an atlas's margins count its file's
+  pixels, `rawSize`, and its picture is its size in units). They are drawn
+  at one scale for both axes, k = min(1, width / picture width, height /
+  picture height) in the texture's own units (its size before its
+  effective scale): the corners keep their shape, and do not grow past
+  their pixels. A region smaller than the picture both ways is drawn as
+  the picture stretched, whatever the margins. Stretched (mode 0, the
+  default) the edges and middle stretch; tiled (`SetTextureSliceMode(1)`)
+  they repeat from the top left corner, a copy being the picture's edge
+  (middle) at scale k, the last one cut off at the right (bottom). A
+  sliced mask texture masks by the same pieces. A turned texture, or one
+  whose texture coordinates are not a rectangle, is drawn stretched.
+  An atlas's margins (`GetAtlasInfo().sliceData`) are its table's times
+  its member's canvas scale (2 for a 2x member, 1 for 1x ones whatever
+  their sizes). `SetAtlas` with an atlas without slice data clears the
+  texture's slicing, as `ClearTextureSlice` does.
+- **Filtering**: a texture set `TRILINEAR` (`SetTexture(file, h, v,
+  "TRILINEAR")`) is drawn from its mipmaps, so a picture drawn smaller
+  than its file averages its texels; the default and `"LINEAR"` sample
+  the file itself.
 - **Models** (decision T318): each model item is drawn into a texture of
   its rectangle's size with a depth buffer, then into the UI pass in its
   place (premultiplied alpha): the actors posed on the CPU at the

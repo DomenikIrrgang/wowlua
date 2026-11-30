@@ -23,7 +23,7 @@ use std::collections::HashMap;
 
 pub use wowlua_casc::Rgba;
 pub use wowlua_casc::display::Display;
-use wowlua_engine::scene::{Blend, Image, Item, ModelSource, Rect, Scene, Wrap};
+use wowlua_engine::scene::{Blend, Image, Item, ModelSource, Rect, Scene, Slice, Wrap};
 
 /// Where images and fonts come from: the addon's folder, the user's
 /// installation.
@@ -110,9 +110,6 @@ pub struct AtlasRegion {
     pub coords: [f32; 4],
     /// Its size in the file's pixels.
     pub size: (u32, u32),
-    /// Nine-slice margins in its pixels (left, top, right, bottom) and the
-    /// middle's mode (0 stretched, 1 tiled).
-    pub slice: Option<([u32; 4], u8)>,
     pub tiles: (bool, bool),
 }
 
@@ -163,6 +160,143 @@ fn axis_pieces(
             s0 + span * (px - b) / px,
             span * b / px,
         ));
+    }
+    out
+}
+
+/// The pieces of a grid: each column's of `xs` by each row's of `ys`, as
+/// [`axis_pieces`] cuts them.
+fn grid(xs: &[(f32, f32, f32, f32)], ys: &[(f32, f32, f32, f32)]) -> Vec<(Rect, [f32; 4])> {
+    let mut out = Vec::with_capacity(xs.len() * ys.len());
+    for &(y, h, v0, vl) in ys {
+        for &(x, w, u0, ul) in xs {
+            out.push((Rect { x, y, w, h }, [u0, u0 + ul, v0, v0 + vl]));
+        }
+    }
+    out
+}
+
+/// A sliced picture's pieces in `r` (decision T671, `/stdtest engine
+/// slices`): `src` its part of the file (left, right, top, bottom), `px`
+/// that part's size in pixels, `unit` screen pixels per unit of the
+/// texture's own coordinates. The margins count the picture's pixels and
+/// draw at one scale for both axes, k = min(1, width / picture width,
+/// height / picture height) in its own units; tiled, the edges and middle
+/// repeat at that scale from the corners, the last copy cut off. A region
+/// smaller than the picture both ways is the picture stretched: none.
+fn slice_pieces(
+    r: Rect,
+    src: [f32; 4],
+    px: (f32, f32),
+    slice: Slice,
+    unit: f32,
+) -> Option<Vec<(Rect, [f32; 4])>> {
+    let (rx, ry) = (r.w / unit / px.0, r.h / unit / px.1);
+    if !(rx >= 1.0 || ry >= 1.0) {
+        return None;
+    }
+    let k = rx.min(ry).min(1.0);
+    let [l, t, rr, b] = slice.margins;
+    let xs = axis_pieces(
+        r.x,
+        r.w,
+        (src[0], src[1]),
+        px.0,
+        Some((l, rr)),
+        slice.tiled,
+        unit * k,
+    );
+    let ys = axis_pieces(
+        r.y,
+        r.h,
+        (src[2], src[3]),
+        px.1,
+        Some((t, b)),
+        slice.tiled,
+        unit * k,
+    );
+    Some(grid(&xs, &ys))
+}
+
+/// Where a mask's image is under a point: its texture coordinate.
+#[derive(Clone)]
+enum MaskMap {
+    /// Its rectangle and region, stretched.
+    Whole(Rect, [f32; 4]),
+    /// A sliced mask's pieces (as [`slice_pieces`]).
+    Pieces(Vec<(Rect, [f32; 4])>),
+}
+
+impl MaskMap {
+    /// The texture coordinate at `pos` of a quad whose centre is `mid`: the
+    /// piece under the centre, carried on linearly (a quad is cut at the
+    /// pieces' edges first).
+    fn uv(&self, pos: [f32; 2], mid: [f32; 2]) -> [f32; 2] {
+        let linear = |m: &Rect, region: &[f32; 4]| {
+            if m.w <= 0.0 || m.h <= 0.0 {
+                return [0.5, 0.5];
+            }
+            let (u, v) = ((pos[0] - m.x) / m.w, (pos[1] - m.y) / m.h);
+            [
+                region[0] + u * (region[1] - region[0]),
+                region[2] + v * (region[3] - region[2]),
+            ]
+        };
+        match self {
+            MaskMap::Whole(m, region) => linear(m, region),
+            MaskMap::Pieces(pieces) => {
+                // The piece nearest the centre (outside, the edge's).
+                let off = |p: &Rect| {
+                    let dx = (p.x - mid[0]).max(mid[0] - p.x - p.w).max(0.0);
+                    let dy = (p.y - mid[1]).max(mid[1] - p.y - p.h).max(0.0);
+                    dx + dy
+                };
+                pieces
+                    .iter()
+                    .min_by(|a, b| off(&a.0).total_cmp(&off(&b.0)))
+                    .map_or([0.5, 0.5], |(p, region)| linear(p, region))
+            }
+        }
+    }
+}
+
+/// Pieces cut at the lines `xs` (`ys`) that cross them, each part's
+/// texture coordinates its share of the piece's.
+fn cut_pieces(pieces: Vec<(Rect, [f32; 4])>, xs: &[f32], ys: &[f32]) -> Vec<(Rect, [f32; 4])> {
+    let mut out = Vec::with_capacity(pieces.len());
+    for (p, [u0, u1, v0, v1]) in pieces {
+        let inside = |cuts: &[f32], a: f32, len: f32| {
+            let mut lines = vec![a];
+            lines.extend(
+                cuts.iter()
+                    .copied()
+                    .filter(|&c| c > a + 0.01 && c < a + len - 0.01),
+            );
+            lines.push(a + len);
+            lines
+        };
+        let (cx, cy) = (inside(xs, p.x, p.w), inside(ys, p.y, p.h));
+        let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        for y in cy.windows(2) {
+            let (t0, t1) = ((y[0] - p.y) / p.h, (y[1] - p.y) / p.h);
+            for x in cx.windows(2) {
+                let (s0, s1) = ((x[0] - p.x) / p.w, (x[1] - p.x) / p.w);
+                out.push((
+                    Rect {
+                        x: x[0],
+                        y: y[0],
+                        w: x[1] - x[0],
+                        h: y[1] - y[0],
+                    },
+                    [
+                        lerp(u0, u1, s0),
+                        lerp(u0, u1, s1),
+                        lerp(v0, v1, t0),
+                        lerp(v0, v1, t1),
+                    ],
+                ));
+            }
+        }
     }
     out
 }
@@ -391,6 +525,8 @@ enum TexKey {
     Id(u32),
     /// A model's texture, with its mipmaps.
     Model(u32),
+    /// A UI texture drawn `TRILINEAR`, with its mipmaps.
+    Mipmapped(Box<TexKey>),
 }
 
 pub(crate) struct Tex {
@@ -719,6 +855,8 @@ impl Renderer {
             address_mode_v: wgpu::AddressMode::ClampToEdge,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            // (only `TRILINEAR` textures have mipmaps to blend)
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         let screen = device.create_buffer(&wgpu::BufferDescriptor {
@@ -865,6 +1003,17 @@ impl Renderer {
     /// The texture of an image: uploaded once (the placeholder when it
     /// cannot be read).
     fn texture(&mut self, image: &Image, assets: &mut dyn Assets) -> usize {
+        self.filtered_texture(image, false, assets)
+    }
+
+    /// [`Renderer::texture`], with its mipmaps when `trilinear` (the UI's
+    /// sampler blends between them; an image without has one level).
+    fn filtered_texture(
+        &mut self,
+        image: &Image,
+        trilinear: bool,
+        assets: &mut dyn Assets,
+    ) -> usize {
         let key = match image {
             Image::Color => return self.white,
             Image::File(p) => TexKey::Path(p.replace('/', "\\").to_ascii_lowercase()),
@@ -877,11 +1026,19 @@ impl Renderer {
                 };
             }
         };
+        let key = if trilinear {
+            TexKey::Mipmapped(Box::new(key))
+        } else {
+            key
+        };
         if let Some(&t) = self.by_key.get(&key) {
             return t;
         }
         let max = self.device.limits().max_texture_dimension_2d;
         let t = match assets.image(image) {
+            Some(img) if img.width <= max && img.height <= max && trilinear => {
+                self.upload_mipmapped(&img)
+            }
             Some(img) if img.width <= max && img.height <= max => self.upload(&img),
             _ => self.missing,
         };
@@ -1057,64 +1214,64 @@ impl Renderer {
                         }
                         None => (&q.image, q.texcoord),
                     };
-                    // A sliced or tiling atlas drawn whole (not turned, not
-                    // flipped): its pieces.
-                    let pieces: Option<Vec<(Rect, [f32; 4])>> = own.as_ref().and_then(|a_| {
-                        let plain = q.rotation == 0.0
-                            && q.atlas_texcoord == [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0];
-                        if !plain || (a_.slice.is_none() && !a_.tiles.0 && !a_.tiles.1) {
-                            return None;
-                        }
-                        let r = snapped(q, s(q.rect));
-                        let unit = q.unit * scale;
-                        let [l, rr, t, b] = a_.coords;
-                        let (pw, ph) = (a_.size.0.max(1) as f32, a_.size.1.max(1) as f32);
-                        let (m, mode) = match a_.slice {
-                            Some((m, mode)) => (Some(m.map(|v| v as f32)), mode),
-                            None => (None, 0),
-                        };
-                        let xs = axis_pieces(
-                            r.x,
-                            r.w,
-                            (l, rr),
-                            pw,
-                            m.map(|m| (m[0], m[2])),
-                            if m.is_some() { mode == 1 } else { a_.tiles.0 },
-                            unit,
-                        );
-                        let ys = axis_pieces(
-                            r.y,
-                            r.h,
-                            (t, b),
-                            ph,
-                            m.map(|m| (m[1], m[3])),
-                            if m.is_some() { mode == 1 } else { a_.tiles.1 },
-                            unit,
-                        );
-                        let mut out = Vec::with_capacity(xs.len() * ys.len());
-                        for &(y, h, v0, vl) in &ys {
-                            for &(x, w, u0, ul) in &xs {
-                                out.push((Rect { x, y, w, h }, [u0, u0 + ul, v0, v0 + vl]));
+                    let tex = self.filtered_texture(image, q.trilinear, assets);
+                    let r = snapped(q, s(q.rect));
+                    let unit = q.unit * scale;
+                    // Drawn upright (not turned, its coordinates a rectangle):
+                    // its part of the file, left, right, top, bottom.
+                    let upright = q.rotation == 0.0
+                        && tc[0] == tc[2]
+                        && tc[4] == tc[6]
+                        && tc[1] == tc[5]
+                        && tc[3] == tc[7];
+                    let src = [tc[0], tc[4], tc[1], tc[3]];
+                    let sliced = q
+                        .slice
+                        .filter(|_| upright && !matches!(image, Image::Color));
+                    let pieces: Option<Vec<(Rect, [f32; 4])>> = if let Some(slice) = sliced {
+                        // Sliced (decision T671): its part of the file is the
+                        // picture, an atlas's in its units.
+                        let (full, span) = match &own {
+                            Some(a_) => (
+                                slice
+                                    .picture
+                                    .unwrap_or((a_.size.0 as f32, a_.size.1 as f32)),
+                                (a_.coords[1] - a_.coords[0], a_.coords[3] - a_.coords[2]),
+                            ),
+                            None => {
+                                let t = &self.textures[tex];
+                                ((t.width as f32, t.height as f32), (1.0, 1.0))
                             }
-                        }
-                        Some(out)
-                    });
-                    let tex = self.texture(image, assets);
-                    // A plain image tiled: its copies.
-                    let pieces = pieces.or_else(|| {
-                        if own.is_some() || q.atlas.is_some() {
-                            return None;
-                        }
+                        };
+                        let part = |n: f32, d: f32| n.abs() / d.abs().max(1e-6);
+                        let px = (
+                            (full.0 * part(src[1] - src[0], span.0)).max(1.0),
+                            (full.1 * part(src[3] - src[2], span.1)).max(1.0),
+                        );
+                        slice_pieces(r, src, px, slice, unit)
+                    } else if let Some(a_) = &own {
+                        // A tiling atlas drawn whole (not flipped): its copies.
+                        let whole = q.atlas_texcoord == [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0];
+                        (upright && whole && (a_.tiles.0 || a_.tiles.1)).then(|| {
+                            let [l, rr, t, b] = a_.coords;
+                            let (pw, ph) = (a_.size.0.max(1) as f32, a_.size.1.max(1) as f32);
+                            let xs = axis_pieces(r.x, r.w, (l, rr), pw, None, a_.tiles.0, unit);
+                            let ys = axis_pieces(r.y, r.h, (t, b), ph, None, a_.tiles.1, unit);
+                            grid(&xs, &ys)
+                        })
+                    } else if q.atlas.is_none() {
+                        // A plain image tiled: its copies.
                         let t = &self.textures[tex];
-                        let r = snapped(q, s(q.rect));
-                        plain_tile_pieces(q, r, q.unit * scale, (t.width, t.height))
-                    });
-                    // Its masks' images, rectangles and regions (the build's
+                        plain_tile_pieces(q, r, unit, (t.width, t.height))
+                    } else {
+                        None
+                    };
+                    // Its masks' images and where they lie (the build's
                     // atlas's where the assets know it). The slots it does
                     // not use repeat its first mask (white without one), so
                     // they add nothing to the union.
                     let mut mask = [self.white; MASKS];
-                    let mut mask_at: [Option<(Rect, [f32; 4])>; MASKS] = [None; MASKS];
+                    let mut mask_at: [Option<MaskMap>; MASKS] = std::array::from_fn(|_| None);
                     for (k, m) in q.masks.iter().take(MASKS).enumerate() {
                         let own = m.atlas.as_deref().and_then(|n| assets.atlas(n));
                         let (image, region) = match &own {
@@ -1122,13 +1279,57 @@ impl Renderer {
                             None => (&m.image, m.region),
                         };
                         mask[k] = self.texture(image, assets);
-                        mask_at[k] = Some((s(m.rect), region));
+                        let at = s(m.rect);
+                        // A sliced mask as a sliced texture (`/stdtest engine
+                        // slices`, S9).
+                        let px = match &own {
+                            Some(a) => m
+                                .slice
+                                .and_then(|sl| sl.picture)
+                                .unwrap_or((a.size.0 as f32, a.size.1 as f32)),
+                            None => {
+                                let t = &self.textures[mask[k]];
+                                (
+                                    t.width as f32 * (region[1] - region[0]).abs(),
+                                    t.height as f32 * (region[3] - region[2]).abs(),
+                                )
+                            }
+                        };
+                        let pieces = m.slice.and_then(|slice| {
+                            slice_pieces(
+                                at,
+                                region,
+                                (px.0.max(1.0), px.1.max(1.0)),
+                                slice,
+                                m.unit * scale,
+                            )
+                        });
+                        mask_at[k] = Some(match pieces {
+                            Some(p) => MaskMap::Pieces(p),
+                            None => MaskMap::Whole(at, region),
+                        });
                     }
                     for k in q.masks.len().clamp(1, MASKS)..MASKS {
                         mask[k] = mask[0];
-                        mask_at[k] = mask_at[0];
+                        mask_at[k] = mask_at[0].clone();
                     }
-                    let r = snapped(q, s(q.rect));
+                    // Cut at a sliced mask's pieces' edges, each part maps
+                    // into one piece. shortcut: a turned texture's sliced mask
+                    // stretches over the mask's pieces; cut it too if one shows.
+                    let (mut cut_x, mut cut_y) = (Vec::new(), Vec::new());
+                    for m in mask_at.iter().take(q.masks.len()).flatten() {
+                        if let MaskMap::Pieces(p) = m {
+                            for (rect, _) in p {
+                                cut_x.extend([rect.x, rect.x + rect.w]);
+                                cut_y.extend([rect.y, rect.y + rect.h]);
+                            }
+                        }
+                    }
+                    let pieces = match pieces {
+                        _ if cut_x.is_empty() || !upright => pieces,
+                        Some(p) => Some(cut_pieces(p, &cut_x, &cut_y)),
+                        None => Some(cut_pieces(vec![(r, src)], &cut_x, &cut_y)),
+                    };
                     let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
                     let (sin, cos) = (-q.rotation).sin_cos();
                     let corner = |x: f32, y: f32| -> [f32; 2] {
@@ -1164,19 +1365,13 @@ impl Renderer {
                         }
                         c
                     };
-                    let mk = |pos: [f32; 2], uv: [f32; 2]| Vertex {
+                    // A vertex of the quad whose centre is `mid`.
+                    let mk = |pos: [f32; 2], uv: [f32; 2], mid: [f32; 2]| Vertex {
                         pos,
                         uv,
                         color: shade(pos),
-                        mask_uv: mask_at.map(|at| match at {
-                            Some((m, region)) if m.w > 0.0 && m.h > 0.0 => {
-                                let (u, v) = ((pos[0] - m.x) / m.w, (pos[1] - m.y) / m.h);
-                                [
-                                    region[0] + u * (region[1] - region[0]),
-                                    region[2] + v * (region[3] - region[2]),
-                                ]
-                            }
-                            _ => [0.5, 0.5],
+                        mask_uv: std::array::from_fn(|k| {
+                            mask_at[k].as_ref().map_or([0.5, 0.5], |m| m.uv(pos, mid))
                         }),
                         flags,
                     };
@@ -1190,19 +1385,20 @@ impl Renderer {
                         Some(pieces) => pieces
                             .iter()
                             .map(|(p, [u0, u1, v0, v1])| {
+                                let mid = [p.x + p.w / 2.0, p.y + p.h / 2.0];
                                 [
-                                    mk([p.x, p.y], [*u0, *v0]),
-                                    mk([p.x, p.y + p.h], [*u0, *v1]),
-                                    mk([p.x + p.w, p.y], [*u1, *v0]),
-                                    mk([p.x + p.w, p.y + p.h], [*u1, *v1]),
+                                    mk([p.x, p.y], [*u0, *v0], mid),
+                                    mk([p.x, p.y + p.h], [*u0, *v1], mid),
+                                    mk([p.x + p.w, p.y], [*u1, *v0], mid),
+                                    mk([p.x + p.w, p.y + p.h], [*u1, *v1], mid),
                                 ]
                             })
                             .collect(),
                         None => vec![[
-                            mk(corner(r.x, r.y), [tc[0], tc[1]]),
-                            mk(corner(r.x, r.y + r.h), [tc[2], tc[3]]),
-                            mk(corner(r.x + r.w, r.y), [tc[4], tc[5]]),
-                            mk(corner(r.x + r.w, r.y + r.h), [tc[6], tc[7]]),
+                            mk(corner(r.x, r.y), [tc[0], tc[1]], [cx, cy]),
+                            mk(corner(r.x, r.y + r.h), [tc[2], tc[3]], [cx, cy]),
+                            mk(corner(r.x + r.w, r.y), [tc[4], tc[5]], [cx, cy]),
+                            mk(corner(r.x + r.w, r.y + r.h), [tc[6], tc[7]], [cx, cy]),
                         ]],
                     };
                     for quad in quads {
@@ -1679,6 +1875,102 @@ pub fn decode_png(bytes: &[u8]) -> Result<Rgba, String> {
 mod tests {
     use super::*;
 
+    fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    /// Slicing as 1.60.1 draws it (decision T671, `/stdtest engine slices`):
+    /// corners at one scale k = min(1, width / picture, height / picture),
+    /// a region smaller than the picture both ways stretched, the tiles cut
+    /// off at the end.
+    #[test]
+    fn slices_scale_corners_by_the_smaller_side() {
+        let whole = [0.0, 1.0, 0.0, 1.0];
+        let slice = |m: f32, tiled| Slice {
+            margins: [m; 4],
+            tiled,
+            picture: None,
+        };
+        // S2: a 256-pixel picture in 512x128 with margins 64: 32 corners.
+        let p = slice_pieces(
+            rect(0.0, 0.0, 512.0, 128.0),
+            whole,
+            (256.0, 256.0),
+            slice(64.0, false),
+            1.0,
+        )
+        .unwrap();
+        assert_eq!(p.len(), 9);
+        assert_eq!(p[0], (rect(0.0, 0.0, 32.0, 32.0), [0.0, 0.25, 0.0, 0.25]));
+        assert_eq!(p[8].0, rect(480.0, 96.0, 32.0, 32.0));
+        // S3: bigger than the picture both ways, the corners as they are
+        // (here at two screen pixels a unit).
+        let p = slice_pieces(
+            rect(0.0, 0.0, 4096.0, 1024.0),
+            whole,
+            (512.0, 512.0),
+            slice(128.0, false),
+            2.0,
+        )
+        .unwrap();
+        assert_eq!(p[0].0, rect(0.0, 0.0, 256.0, 256.0));
+        // S6 A: smaller both ways, the picture stretched.
+        assert!(
+            slice_pieces(
+                rect(0.0, 0.0, 96.0, 96.0),
+                whole,
+                (256.0, 256.0),
+                slice(64.0, false),
+                1.0
+            )
+            .is_none()
+        );
+        // S14 E: tiled 480 wide, the middle's tiles 128, the last cut to 96.
+        let p = slice_pieces(
+            rect(0.0, 0.0, 480.0, 256.0),
+            whole,
+            (256.0, 256.0),
+            slice(64.0, true),
+            1.0,
+        )
+        .unwrap();
+        let top: Vec<f32> = p
+            .iter()
+            .filter(|(r, _)| r.y == 0.0)
+            .map(|(r, _)| r.w)
+            .collect();
+        assert_eq!(top, [64.0, 128.0, 128.0, 96.0, 64.0]);
+        let last = p.iter().find(|(r, _)| r.y == 0.0 && r.w == 96.0).unwrap();
+        assert_eq!(last.1[0], 0.25);
+        assert_eq!(last.1[1], 0.25 + 0.5 * 0.75);
+    }
+
+    /// A quad cut at a sliced mask's lines: each part maps into one of
+    /// its pieces.
+    #[test]
+    fn a_sliced_mask_maps_by_its_pieces() {
+        let parts = cut_pieces(
+            vec![(rect(0.0, 0.0, 10.0, 10.0), [0.0, 1.0, 0.0, 1.0])],
+            &[4.0],
+            &[],
+        );
+        assert_eq!(
+            parts,
+            [
+                (rect(0.0, 0.0, 4.0, 10.0), [0.0, 0.4, 0.0, 1.0]),
+                (rect(4.0, 0.0, 6.0, 10.0), [0.4, 1.0, 0.0, 1.0]),
+            ]
+        );
+        let mask = MaskMap::Pieces(vec![
+            (rect(0.0, 0.0, 4.0, 10.0), [0.0, 0.25, 0.0, 1.0]),
+            (rect(4.0, 0.0, 6.0, 10.0), [0.25, 1.0, 0.0, 1.0]),
+        ]);
+        // The edge between them, by the part it belongs to.
+        assert_eq!(mask.uv([4.0, 0.0], [2.0, 5.0]), [0.25, 0.0]);
+        assert_eq!(mask.uv([4.0, 0.0], [7.0, 5.0]), [0.25, 0.0]);
+        assert_eq!(mask.uv([10.0, 10.0], [7.0, 5.0]), [1.0, 1.0]);
+    }
+
     /// A tiled axis: one copy per tile; past the image's edge `Repeat`
     /// starts it again, `Mirror` turns every other copy, `Clamp` holds the
     /// edge texel in one piece (decision T598).
@@ -1756,6 +2048,8 @@ mod tests {
             unit: 1.0,
             snap: true,
             gradient: None,
+            slice: None,
+            trilinear: false,
         };
         let r = q.rect;
         let rects = |p: Option<Vec<(Rect, [f32; 4])>>| {

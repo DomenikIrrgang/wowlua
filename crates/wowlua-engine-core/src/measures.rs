@@ -131,6 +131,9 @@ pub struct AtlasInfo {
     pub tiles_vertically: bool,
     /// Its size in the file's pixels (`rawSize`), from the client's tables.
     pub raw: Option<(f64, f64)>,
+    /// Its slice margins (left, top, right, bottom) and mode (`sliceData`),
+    /// from the installation's tables (the snapshot has none).
+    pub slice: Option<([u32; 4], u8)>,
 }
 
 /// An atlas line: name, width, height, then (when given) file, left,
@@ -150,6 +153,7 @@ fn atlas_line(l: &'static str) -> (String, Atlas) {
         tiles_horizontally: f[8] == "true",
         tiles_vertically: f[9] == "true",
         raw: num(10).zip(num(11)),
+        slice: None,
     });
     (
         f[0].to_ascii_lowercase(),
@@ -189,6 +193,7 @@ pub fn atlas(vm: &wowlua_vm::Vm, name: &str) -> Option<&'static Atlas> {
                 tiles_horizontally: a.tiles_horizontally,
                 tiles_vertically: a.tiles_vertically,
                 raw: Some(a.raw),
+                slice: a.slice,
             }),
         }));
         built.insert(key, atlas);
@@ -232,27 +237,38 @@ pub fn snapshot_atlas(name: &str) -> Option<&'static Atlas> {
 }
 
 /// A texture's atlas set (`SetAtlas(atlas, useAtlasSize)`, a button's
-/// `SetXAtlas`): with `useAtlasSize`, the texture takes the atlas's size
+/// `SetXAtlas`): the texture takes the atlas's slice margins and mode, and
+/// one without clears them (`/stdtest engine slices`, S15), and with
+/// `useAtlasSize` the atlas's size
 /// where it is known (SuuUI probe trees: the window frames' metal corners
 /// 95 by 95 and 95 by 100, their edges 95 deep, the slots' gear frames 55
 /// by 55, set so; a side not recorded keeps the size it had, unverified).
-pub fn apply_atlas_size(vm: &mut Vm, id: WidgetId, args: &[Value]) {
-    if !args.get(1).is_some_and(|v| v.truthy()) {
-        return;
-    }
+pub fn apply_atlas(vm: &mut Vm, id: WidgetId, args: &[Value]) {
     let Some(Value::Str(name)) = args.first().copied() else {
         return;
     };
     let name = String::from_utf8_lossy(vm.str_bytes(name)).into_owned();
-    if let Some(a) = atlas(vm, &name) {
+    let Some(a) = atlas(vm, &name) else {
+        return;
+    };
+    if let Some((margins, mode)) = a.info.as_ref().and_then(|i| i.slice) {
+        let margins = margins.map(|m| Value::Num(f64::from(m)));
+        widgets::store(vm, id, "TextureSliceMargins", &margins);
+        widgets::store(vm, id, "TextureSliceMode", &[Value::Num(f64::from(mode))]);
+    } else {
+        // shortcut: the snapshot (no installation) has no slice data, so every atlas clears here.
+        widgets::unstore(vm, id, "TextureSliceMargins");
+        widgets::unstore(vm, id, "TextureSliceMode");
+    }
+    if args.get(1).is_some_and(|v| v.truthy()) {
         let r = &mut crate::engine_mut(vm).world.widgets[id.0];
         r.width = a.width.unwrap_or(r.width);
         r.height = a.height.unwrap_or(r.height);
     }
 }
 
-/// `SetAtlas(atlas [, useAtlasSize, …])`: kept, sizing the texture as
-/// [`apply_atlas_size`] does.
+/// `SetAtlas(atlas [, useAtlasSize, …])`: kept, slicing and sizing the
+/// texture as [`apply_atlas`] does.
 fn set_atlas(vm: &mut Vm, id: WidgetId, c: NativeCall) -> Ret {
     let args: Vec<Value> = c.args.iter().skip(1).copied().collect();
     // An atlas the client does not have leaves the texture as it was
@@ -269,7 +285,7 @@ fn set_atlas(vm: &mut Vm, id: WidgetId, c: NativeCall) -> Ret {
         }
     }
     widgets::store(vm, id, "Atlas", &args);
-    apply_atlas_size(vm, id, &args);
+    apply_atlas(vm, id, &args);
     Ok(vec![])
 }
 

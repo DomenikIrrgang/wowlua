@@ -706,6 +706,20 @@ fn checked(api: &Api, f: &Function, arg: Json, n: usize, method: bool) -> Checke
         }
         _ => {}
     }
+    // A texture's slice margins are unsigned integers and its slice mode an
+    // enumeration's value ("x" read as 0, -1 and 2 refused with the usage
+    // alone; the method probe).
+    match f.name.rsplit(':').next() {
+        Some("SetTextureSliceMargins") if method => {
+            family = Family::Int {
+                min: U32.0,
+                max: U32.1,
+                index: false,
+            };
+        }
+        Some("SetTextureSliceMode") if method => family = Family::Enum { min: 0.0, max: 1.0 },
+        _ => {}
+    }
     // The client's own C types of documented numbers (the full probe).
     if ty == "number" && !method {
         match number_kind(f.name, n) {
@@ -1373,11 +1387,37 @@ fn fail(vm: &mut Vm, api: &Api, f: &Function, n: usize, why: Option<Refusal>) ->
     // Secret values are only allowed during untainted execution for this
     // argument.)"); its others the bindings' (unverified beyond the
     // recordings).
+    // Its usage alone too, but for the methods the method probe saw refuse
+    // with "to '?'" (1.60.1 (71139): the others' refusals with the usage
+    // named themselves, as `SetTextureSliceMode()` and `SetVertexColor()`).
+    const UNNAMED: &[&str] = &[
+        "AddUnit",
+        "CalculateScreenAreaFromCharacterSpan",
+        "CreateLine",
+        "CreateMaskTexture",
+        "CreateTexture",
+        "CreateVectorGraphics",
+        // A locale context's (a script object; the Blizzard calls probe).
+        "FormatNumber",
+        "GetItemTransmogInfo",
+        "GetScript",
+        "HookScript",
+        "IsEventRegistered",
+        "RegisterForClicks",
+        "RegisterForDrag",
+        "RegisterForMouse",
+        "SetCooldownFromDurationObject",
+        "SetCountdownFormatter",
+        "SetItemTransmogInfo",
+        "SetLight",
+        "SetScript",
+        "SetTimerDuration",
+    ];
     let named = if f.name.contains(':') {
         matches!(
             why,
             Some(Refusal::Range(..) | Refusal::FloatRange | Refusal::Finite | Refusal::Secret(_))
-        )
+        ) || (matches!(why, None | Some(Refusal::Type)) && !UNNAMED.contains(&f.short))
     } else {
         names_itself(api, f)
     };

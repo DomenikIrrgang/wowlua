@@ -5854,7 +5854,7 @@ fn set_button_texture(vm: &mut Vm, id: WidgetId, c: &NativeCall, kind: &str, atl
         let args: Vec<Value> = c.args.iter().skip(1).copied().collect();
         if atlas {
             store(vm, tid, "Atlas", &args);
-            crate::measures::apply_atlas_size(vm, tid, &args);
+            crate::measures::apply_atlas(vm, tid, &args);
         } else {
             set_texture_file(vm, tid, &args);
         }

@@ -14,8 +14,8 @@ import stamp from "/state"
 import say from "/harness"
 import onLogin from "wowlua:lifecycle"
 import after from "wowlua:timer"
-
-type Option = { text: string, word: string }
+import showPanel, hidePanel from "/panel"
+import type Option from "/panel"
 
 type Step = {
     label: string,
@@ -334,92 +334,14 @@ local function stampedHere(part: string): boolean
     return done ~= nil and done.client == client()
 end
 
--- The panel: at the top of the screen, above everything, clear of the
--- squares in the middle. Plain textures, no templates.
-local panel: Frame? = nil
-local title: FontString? = nil
-local body: FontString? = nil
-local note: FontString? = nil
-const buttons: Button[] = {}
-const labels: FontString[] = {}
-
 local function stop()
     waiting = nil
     clear()
-    if panel then
-        panel:Hide()
-    end
-end
-
---- A text in the client font (no font objects: they need Blizzard UI).
-local function words(parent: Frame, size: number, r: number, g: number, b: number): FontString
-    const fs = parent:CreateFontString(nil, "OVERLAY")
-    fs:SetFont("Fonts\\FRIZQT__.TTF", size, "")
-    fs:SetTextColor(r, g, b)
-    return fs
-end
-
-local function button(parent: Frame, text: string): (Button, FontString)
-    const b = CreateFrame("Button", nil, parent)
-    b:SetSize(150, 26)
-    const bg = b:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0.25, 0.25, 0.3, 1)
-    const hl = b:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetAllPoints()
-    hl:SetColorTexture(1, 1, 1, 0.15)
-    const label = words(b, 12, 1, 1, 1)
-    label:SetPoint("CENTER")
-    label:SetText(text)
-    return b, label
-end
-
-local function makePanel(): Frame
-    const p = CreateFrame("Frame", nil, UIParent)
-    p:SetSize(500, 130)
-    p:SetPoint("TOP", 0, -40)
-    p:SetFrameStrata("DIALOG")
-    p:EnableMouse(true)
-    const bg = p:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints()
-    bg:SetColorTexture(0, 0, 0, 0.85)
-    const t = words(p, 13, 1, 0.82, 0)
-    t:SetPoint("TOPLEFT", 12, -10)
-    const b = words(p, 12, 1, 1, 1)
-    b:SetPoint("TOPLEFT", 12, -30)
-    b:SetWidth(476)
-    b:SetJustifyH("LEFT")
-    const n = words(p, 11, 0.6, 0.6, 0.6)
-    n:SetPoint("TOPLEFT", 12, -72)
-    n:SetWidth(476)
-    n:SetJustifyH("LEFT")
-    const close = button(p, "Stop")
-    close:SetSize(60, 20)
-    close:SetPoint("TOPRIGHT", -6, -6)
-    close:SetScript("OnClick", stop)
-    title, body, note = t, b, n
-    return p
+    hidePanel()
 end
 
 local function show(heading: string, text: string, hint: string?, options: Option[], pick: (word: string) -> ())
-    const p = panel ?? makePanel()
-    panel = p
-    ;(title :: FontString):SetText(heading)
-    ;(body :: FontString):SetText(text)
-    ;(note :: FontString):SetText(hint ?? "")
-    for i, option in ipairs(options) do
-        if buttons[i] == nil then
-            buttons[i], labels[i] = button(p, "")
-            buttons[i]:SetPoint("BOTTOMLEFT", 12 + (i - 1) * 160, 10)
-        end
-        labels[i]:SetText(option.text)
-        buttons[i]:SetScript("OnClick", function() pick(option.word) end)
-        buttons[i]:Show()
-    end
-    for i = #options + 1, #buttons do
-        buttons[i]:Hide()
-    end
-    p:Show()
+    showPanel(heading, text, hint, options, pick, stop)
 end
 
 local function advance()

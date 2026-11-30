@@ -30,6 +30,9 @@
     "tbc": {},
     "mists": {}
   },
+  "build": {
+    "assets": ["media/**"]
+  },
   "check": {
     "mode": "strict"
   }

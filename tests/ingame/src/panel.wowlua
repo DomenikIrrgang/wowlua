@@ -1,0 +1,94 @@
+-- The guided probes' question panel (layers.wowlua, slices.wowlua): at the
+-- top of the screen, above everything, clear of what a step draws in the
+-- middle. A heading, the question, a grey hint, up to four answer buttons
+-- and Stop. Plain textures, no templates.
+
+export type Option = { text: string, word: string }
+
+local panel: Frame? = nil
+local title: FontString? = nil
+local body: FontString? = nil
+local note: FontString? = nil
+local onStop: () -> () = function() end
+const buttons: Button[] = {}
+const labels: FontString[] = {}
+
+--- A text in the client font (no font objects: they need Blizzard UI).
+local function words(parent: Frame, size: number, r: number, g: number, b: number): FontString
+    const fs = parent:CreateFontString(nil, "OVERLAY")
+    fs:SetFont("Fonts\\FRIZQT__.TTF", size, "")
+    fs:SetTextColor(r, g, b)
+    return fs
+end
+
+local function button(parent: Frame, text: string): (Button, FontString)
+    const b = CreateFrame("Button", nil, parent)
+    b:SetSize(150, 26)
+    const bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.25, 0.25, 0.3, 1)
+    const hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(1, 1, 1, 0.15)
+    const label = words(b, 12, 1, 1, 1)
+    label:SetPoint("CENTER")
+    label:SetText(text)
+    return b, label
+end
+
+local function makePanel(): Frame
+    const p = CreateFrame("Frame", nil, UIParent)
+    p:SetSize(660, 130)
+    p:SetPoint("TOP", 0, -40)
+    p:SetFrameStrata("DIALOG")
+    p:EnableMouse(true)
+    const bg = p:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0, 0, 0, 0.85)
+    const t = words(p, 13, 1, 0.82, 0)
+    t:SetPoint("TOPLEFT", 12, -10)
+    const b = words(p, 12, 1, 1, 1)
+    b:SetPoint("TOPLEFT", 12, -30)
+    b:SetSize(636, 40)
+    b:SetJustifyH("LEFT")
+    b:SetJustifyV("TOP")
+    const n = words(p, 11, 0.6, 0.6, 0.6)
+    n:SetPoint("TOPLEFT", 12, -72)
+    n:SetWidth(636)
+    n:SetJustifyH("LEFT")
+    const close = button(p, "Stop")
+    close:SetSize(60, 20)
+    close:SetPoint("TOPRIGHT", -6, -6)
+    close:SetScript("OnClick", function() onStop() end)
+    title, body, note = t, b, n
+    return p
+end
+
+--- Shows the panel; `pick` gets the chosen option's word, `stop` runs on Stop.
+export function showPanel(heading: string, text: string, hint: string?, options: Option[], pick: (word: string) -> (), stop: () -> ())
+    const p = panel ?? makePanel()
+    panel = p
+    onStop = stop
+    ;(title :: FontString):SetText(heading)
+    ;(body :: FontString):SetText(text)
+    ;(note :: FontString):SetText(hint ?? "")
+    for i, option in ipairs(options) do
+        if buttons[i] == nil then
+            buttons[i], labels[i] = button(p, "")
+            buttons[i]:SetPoint("BOTTOMLEFT", 12 + (i - 1) * 160, 10)
+        end
+        labels[i]:SetText(option.text)
+        buttons[i]:SetScript("OnClick", function() pick(option.word) end)
+        buttons[i]:Show()
+    end
+    for i = #options + 1, #buttons do
+        buttons[i]:Hide()
+    end
+    p:Show()
+end
+
+export function hidePanel()
+    if panel then
+        (panel :: Frame):Hide()
+    end
+end
