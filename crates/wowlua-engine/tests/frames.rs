@@ -2578,6 +2578,41 @@ return strjoin(' ', d.marginLeft, d.marginTop, d.marginRight, d.marginBottom, d.
     assert_eq!(r, ["4 2 4 2 1", "4 2 4 2 1", "4 2 4 2 1", "1", "0", "0"]);
 }
 
+/// A mask texture keeps its `SetScale` (`GetScale` reads it back) but is
+/// drawn without it: a sliced mask's corners are as big as unscaled
+/// (decision T672, retail 12.1).
+#[test]
+fn a_mask_is_drawn_without_its_own_scale() {
+    let mut vm = vm();
+    let r = run(
+        &mut vm,
+        "local b = CreateFrame('Frame', nil, UIParent)
+b:SetSize(300, 80)
+b:SetPoint('CENTER')
+local t = b:CreateTexture()
+t:SetAllPoints(b)
+t:SetColorTexture(1, 0, 0)
+local m = b:CreateMaskTexture()
+m:SetTexture('Interface\\\\Buttons\\\\WHITE8X8')
+m:SetTextureSliceMargins(112, 112, 112, 112)
+m:SetScale(1 / 16)
+m:SetAllPoints(b)
+t:AddMaskTexture(m)
+return m:GetScale()",
+    );
+    assert_eq!(r, ["0.0625"]);
+    let scene = wowlua_engine::scene::build(&mut vm);
+    let q = scene
+        .items
+        .iter()
+        .find_map(|i| match i {
+            wowlua_engine::scene::Item::Quad(q) if q.masks.len() == 1 => Some(q),
+            _ => None,
+        })
+        .expect("the masked texture");
+    assert_eq!(q.masks[0].unit, q.unit);
+}
+
 /// A texture's slice setters as the method probe recorded them: nothing
 /// set, no values; margins whole (1.5 kept as 1) and the mode Stretched
 /// with them; "x" for the mode read as 0; a margin of -1, or none, and a

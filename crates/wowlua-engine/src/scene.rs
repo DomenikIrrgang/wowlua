@@ -995,7 +995,8 @@ fn masks_of(vm: &Vm, id: WidgetId) -> Vec<Mask> {
             region: base.unwrap_or([0.0, 1.0, 0.0, 1.0]),
             atlas: first(vm, m, "Atlas").and_then(|v| text_of(vm, v)),
             slice: slice_of(vm, m),
-            unit: unit_of(vm, m),
+            // The client draws a mask without its own `SetScale` (decision T672).
+            unit: unit_of(vm, m) / (engine(vm).world.widgets[m.0].scale as f32).max(1e-6),
         });
     }
     out

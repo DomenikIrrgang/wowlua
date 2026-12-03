@@ -705,7 +705,8 @@ or Vulkan natively, WebGPU or WebGL 2 in the browser.
   default) the edges and middle stretch; tiled (`SetTextureSliceMode(1)`)
   they repeat from the top left corner, a copy being the picture's edge
   (middle) at scale k, the last one cut off at the right (bottom). A
-  sliced mask texture masks by the same pieces. A turned texture, or one
+  sliced mask texture masks by the same pieces, drawn without the
+  mask's own `SetScale` (kept for `GetScale`; decision T672). A turned texture, or one
   whose texture coordinates are not a rectangle, is drawn stretched.
   An atlas's margins (`GetAtlasInfo().sliceData`) are its table's times
   its member's canvas scale (2 for a 2x member, 1 for 1x ones whatever
