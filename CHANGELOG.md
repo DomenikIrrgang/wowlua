@@ -6,7 +6,7 @@ All notable changes to wowlua. Each minor version closes a milestone of the [roa
 
 ### New
 
-- Screenshots and the debugger draw nine-sliced textures as the game does: `SetTextureSliceMargins`, `SetTextureSliceMode` and an atlas's own slicing (`SetAtlas`), on textures and on mask textures. Corners keep their shape and shrink only when the region is smaller than the picture, tiled edges repeat from the top left corner, and a region smaller than the picture both ways shows the picture stretched.
+- Screenshots and the debugger draw nine-sliced textures as the game does: `SetTextureSliceMargins`, `SetTextureSliceMode` and an atlas's own slicing (`SetAtlas`), on textures and on mask textures (a mask's own `SetScale` is not drawn, as in the game). Corners keep their shape and shrink only when the region is smaller than the picture, tiled edges repeat from the top left corner, and a region smaller than the picture both ways shows the picture stretched.
 - Screenshots honour `SetTexture(file, h, v, "TRILINEAR")`: a large picture drawn small stays smooth instead of shimmering.
 - `C_Texture.GetAtlasInfo` returns `sliceData` for atlases that have it.
 
