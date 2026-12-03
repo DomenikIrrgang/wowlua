@@ -459,8 +459,6 @@ getters! {
     get_radial_start_offset: num("RadialProgressBarStartOffset", 0.0);
     // 0.3 as the client's float (probed in WoW Forever, 2026-10-23).
     get_texel_snapping_bias: num("TexelSnappingBias", 0.3_f32 as f64);
-    // `Enum.UITextureSliceMode.Stretched`.
-    get_texture_slice_mode: num("TextureSliceMode", 0.0);
     // `Line:SetThickness`; 4 (UI.xsd `thickness`).
     get_thickness: num("Thickness", 4.0);
     get_hit_rect_thickness: num("HitRectThickness", 0.0);
@@ -482,9 +480,36 @@ fn clear_radial_progress_bar(vm: &mut Vm, id: WidgetId, _c: NativeCall) -> Ret {
     Ok(vec![])
 }
 
-/// `GetTextureSliceMargins()`: left, top, right, bottom as set, else 0.
+/// `SetTextureSliceMargins(left, top, right, bottom)`: whole pixels (1.5
+/// kept as 1), and the mode Stretched where none was set (the method probe,
+/// `/stdtest engine slices`).
+fn set_texture_slice_margins(vm: &mut Vm, id: WidgetId, c: NativeCall) -> Ret {
+    let margins: Vec<Value> = (2..=5)
+        .map(|i| Value::Num(number(vm, c.arg(i)).unwrap_or(0.0).floor()))
+        .collect();
+    widgets::store(vm, id, "TextureSliceMargins", &margins);
+    if stored(vm, id, "TextureSliceMode").is_none() {
+        widgets::store(vm, id, "TextureSliceMode", &[Value::Num(0.0)]);
+    }
+    Ok(vec![])
+}
+
+/// `SetTextureSliceMode(sliceMode)`: 0 Stretched or 1 Tiled ("x" read as 0).
+fn set_texture_slice_mode(vm: &mut Vm, id: WidgetId, c: NativeCall) -> Ret {
+    let mode = number(vm, c.arg(2)).unwrap_or(0.0).trunc();
+    widgets::store(vm, id, "TextureSliceMode", &[Value::Num(mode)]);
+    Ok(vec![])
+}
+
+/// `GetTextureSliceMargins()`: left, top, right, bottom as set, else no
+/// values (recorded).
 fn get_texture_slice_margins(vm: &mut Vm, id: WidgetId, _c: NativeCall) -> Ret {
-    numbers_or(vm, id, "TextureSliceMargins", 4, 0.0)
+    Ok(stored(vm, id, "TextureSliceMargins").unwrap_or_default())
+}
+
+/// `GetTextureSliceMode()`: the mode as set, else no values (recorded).
+fn get_texture_slice_mode(vm: &mut Vm, id: WidgetId, _c: NativeCall) -> Ret {
+    Ok(stored(vm, id, "TextureSliceMode").unwrap_or_default())
 }
 
 /// `ClearTextureSlice()`: no slicing.
@@ -1655,6 +1680,11 @@ pub fn methods() -> Vec<(&'static str, MethodFn)> {
             get_texture_slice_margins,
         ),
         ("TextureBase:GetTextureSliceMode", get_texture_slice_mode),
+        (
+            "TextureBase:SetTextureSliceMargins",
+            set_texture_slice_margins,
+        ),
+        ("TextureBase:SetTextureSliceMode", set_texture_slice_mode),
         ("TextureBase:ClearTextureSlice", clear_texture_slice),
         ("TextureBase:SetVertexOffset", set_vertex_offset),
         ("TextureBase:GetVertexOffset", get_vertex_offset),

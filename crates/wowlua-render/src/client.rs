@@ -377,7 +377,6 @@ impl Assets for ClientAssets {
             image: Image::FileId(a.file),
             coords: a.coords,
             size: (a.width, a.height),
-            slice: a.slice,
             tiles: (a.tiles_horizontally, a.tiles_vertically),
         })
     }
@@ -957,6 +956,7 @@ impl wowlua_engine::clientdata::ClientData for CascClientData {
             tiles_horizontally: a.tiles_horizontally,
             tiles_vertically: a.tiles_vertically,
             raw: a.raw,
+            slice: a.slice,
         })
     }
 

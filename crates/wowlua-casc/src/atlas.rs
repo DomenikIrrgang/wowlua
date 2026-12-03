@@ -155,10 +155,20 @@ pub fn read(casc: &Casc) -> HashMap<String, Atlas> {
             }
         }
     }
-    // Slice margins by element: (ID,) element, left, top, right, bottom,
-    // mode.
-    let slices: HashMap<u32, ([u32; 4], u8)> = casc
-        .file_by_id(SLICE_TABLE)
+    let slices = slices(casc);
+    for (element, (_, mut atlas)) in best {
+        atlas.slice = slices.get(&element).copied();
+        if let Some(name) = elements.get(&element) {
+            out.insert(name.clone(), atlas);
+        }
+    }
+    out
+}
+
+/// Slice margins by element (`UiTextureAtlasElementSliceData`): (ID,)
+/// element, left, top, right, bottom, mode.
+fn slices(casc: &Casc) -> HashMap<u32, ([u32; 4], u8)> {
+    casc.file_by_id(SLICE_TABLE)
         .and_then(Db2::parse)
         .map(|t| {
             let base = usize::from(t.field_count() >= 7);
@@ -172,14 +182,7 @@ pub fn read(casc: &Casc) -> HashMap<String, Atlas> {
                 })
                 .collect()
         })
-        .unwrap_or_default();
-    for (element, (_, mut atlas)) in best {
-        atlas.slice = slices.get(&element).copied();
-        if let Some(name) = elements.get(&element) {
-            out.insert(name.clone(), atlas);
-        }
-    }
-    out
+        .unwrap_or_default()
 }
 
 /// An atlas as the API answers it (`C_Texture.GetAtlasInfo`, decision
@@ -194,6 +197,9 @@ pub struct ApiAtlas {
     pub tiles_horizontally: bool,
     pub tiles_vertically: bool,
     pub raw: (f64, f64),
+    /// `sliceData`: margins (left, top, right, bottom) in this member's
+    /// pixels, and mode (0 stretched, 1 tiled).
+    pub slice: Option<([u32; 4], u8)>,
 }
 
 /// Every element's atlas as the API answers it, by name (lower case): the
@@ -219,6 +225,7 @@ pub fn read_api(casc: &Casc) -> HashMap<String, ApiAtlas> {
         })
         .unwrap_or_default();
     let base = canvases.get(&1).copied().unwrap_or(1024.0);
+    let slices = slices(casc);
     let mut by_element: HashMap<u32, Vec<crate::tables::Row<'_>>> = HashMap::new();
     for r in members.rows() {
         by_element
@@ -287,6 +294,16 @@ pub fn read_api(casc: &Casc) -> HashMap<String, ApiAtlas> {
                 tiles_horizontally: flags & 4 != 0,
                 tiles_vertically: flags & 2 != 0,
                 raw: (w, h),
+                slice: slices.get(&e.id()).map(|&([l, t, r, b], mode)| {
+                    // In units: the client's answer counts this member's
+                    // pixels, the table's times its canvas's scale
+                    // (`GetAtlasInfo(name).sliceData`, 1.60.1 (71139):
+                    // `QuestLog-frame`'s 2x member 106 for the table's 53;
+                    // `GO-Border-Mainplayer`, 1x members of 96 and 48 pixels,
+                    // 16 as the table gives it).
+                    let at = |v: u32| (f64::from(v) * scale).round() as u32;
+                    ([at(l), at(t), at(r), at(b)], mode)
+                }),
             },
         );
     }

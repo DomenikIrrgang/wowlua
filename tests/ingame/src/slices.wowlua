@@ -1,0 +1,589 @@
+-- /stdtest engine slices: how the client draws nine-sliced textures
+-- (SetTextureSliceMargins, SetTextureSliceMode, an atlas's slice data) and
+-- the TRILINEAR filter, in a guided run into StdTestState.engineSlices
+-- (review/2026-11-29-nine-slice-and-trilinear.md). Each step draws test
+-- pictures (media/slices, made by tools/slice-pictures.py) in the middle of
+-- the screen, takes a screenshot of them, and asks in the panel at the top
+-- what it shows; what the calls answer is recorded with the answer.
+-- `engineSlices.shots` has each screenshot's time (the file is
+-- Screenshots/WoWScrnShot_<that time>), `engineSlices.screen` what turns
+-- the screenshot's pixels into units. Screenshots are taken as PNG for the
+-- run (`screenshotFormat`), and the setting put back at the end. Read-only:
+-- what it draws goes away at the end. Routed from main.wowlua, not
+-- engineprobe.wowlua: the engine's tests build that one without the assets.
+import state from "/state"
+import stamp from "/state"
+import say from "/harness"
+import showPanel, hidePanel from "/panel"
+import type Option from "/panel"
+import after from "wowlua:timer"
+import asset from "wowlua:meta"
+
+const SLICE256 = asset("media/slices/slice256.png")
+const SLICE512 = asset("media/slices/slice512.png")
+const SLICE512Q = asset("media/slices/slice512q.png")
+const MASK256 = asset("media/slices/mask256.png")
+const ZONE256 = asset("media/slices/zone256.png")
+
+-- Atlases with slice data in the game's tables (retail, 2026-11): a frame
+-- and its 2x picture, a tiled bar background with uneven margins, an atlas
+-- drawn at half its pixel size (OverrideWidth).
+const ATLASES = {
+    "QuestLog-frame",
+    "QuestLog-frame-2x",
+    "UI-HUD-CoolDownManager-Bar-BG",
+    "charactercreate-customize-dropdownbox",
+}
+
+-- Sliced atlases whose members are all 1x, of different sizes (the API's
+-- member first, then the other): which member's pixels does sliceData count?
+const ONE_X = {
+    "GO-Border-Mainplayer", -- 96x86 and 48x43
+    "UI-HUD-ExperienceBar-Frame-Camelot", -- 2040x26 and 1020x13
+    "UI-HUD-ExperienceBar-Fill-Experience-Camelot", -- 1020x13 and 2040x26
+    "housing-wood-frame", -- 448x320 and 896x640, tiled
+    "options_frame_child", -- 28x26 twice, in two sets
+}
+-- An atlas without slice data (64x64).
+const PLAIN_ATLAS = "communities-icon-chat"
+
+type Step = {
+    label: string,
+    --- Builds the scene; what it returns is recorded as the step's answer.
+    run?: () -> string?,
+    --- What the panel asks; the step then waits for the user's answer.
+    ask?: string,
+    options?: Option[],
+    --- What wowlua draws now, or what is expected, shown under the question.
+    expect?: string,
+    --- Takes a screenshot once the scene is drawn.
+    shot?: boolean,
+}
+
+-- Every frame the steps make, hidden when a scene starts and at the end.
+const made: Frame[] = {}
+local function clear()
+    for _, f in ipairs(made) do
+        f:Hide()
+    end
+end
+
+local function box(w: number, h: number, x: number, y: number): Frame
+    const f = CreateFrame("Frame", nil, UIParent)
+    f:SetSize(w, h)
+    f:SetPoint("CENTER", x, y)
+    made[#made + 1] = f
+    return f
+end
+
+--- A texture filling a w x h box centred at x, y (from the screen's centre).
+local function picture(path: string?, w: number, h: number, x: number, y: number): Texture
+    const t = box(w, h, x, y):CreateTexture()
+    t:SetAllPoints()
+    if path then
+        t:SetTexture(path)
+    end
+    return t
+end
+
+--- A white square of `size` units with its size written under it.
+local function ruler(size: number, x: number, y: number)
+    const f = box(size, size, x, y)
+    const t = f:CreateTexture()
+    t:SetAllPoints()
+    t:SetColorTexture(1, 1, 1)
+    const fs = f:CreateFontString(nil, "OVERLAY")
+    fs:SetFont("Fonts\\FRIZQT__.TTF", 12, "")
+    fs:SetPoint("TOP", f, "BOTTOM", 0, -4)
+    fs:SetText(tostring(size))
+end
+
+local function slice(t: Texture, l: number, top: number, r: number, b: number): string
+    t:SetTextureSliceMargins(l, top, r, b)
+    return `margins {table.concat({ t:GetTextureSliceMargins() }, " ")}, mode {t:GetTextureSliceMode()}`
+end
+
+--- What a call returned, "(none)" for no values: 1.60.1's GetTextureSliceMode
+--- returns none in some state after SetAtlas, a swap or ClearTextureSlice.
+local function values(...: any): string
+    const n = select("#", ...)
+    if n == 0 then
+        return "(none)"
+    end
+    const parts: string[] = {}
+    for i = 1, n do
+        parts[i] = tostring((select(i, ...)))
+    end
+    return table.concat(parts, " ")
+end
+
+local function margins(t: Texture): string
+    return `{values(t:GetTextureSliceMargins())} mode {values(t:GetTextureSliceMode())}`
+end
+
+local function sliceData(info: any): string
+    const s = info.sliceData
+    return s and `{tostring(s.marginLeft)} {tostring(s.marginTop)} {tostring(s.marginRight)} {tostring(s.marginBottom)} mode {tostring(s.sliceMode)}` or "nil"
+end
+
+const NONE: Option ={ text = "None of these", word = "none" }
+const STRETCHED = "wowlua today: one stretched picture (slicing not drawn)."
+
+const steps: Step[] = {
+    {
+        label = "S1 picture",
+        run = function(): string?
+            clear()
+            picture(SLICE256, 256, 256, 0, -60)
+            return nil
+        end,
+        ask = "The test picture as it is (256 units): four coloured corners, edges that get brighter along their length, a checkered centre. Is that what you see?",
+        options = { { text = "Yes", word = "yes" }, NONE },
+        shot = true,
+    },
+    {
+        label = "S2 margins 64",
+        run = function(): string?
+            clear()
+            const t = picture(SLICE256, 512, 128, 0, 0)
+            ruler(64, -100, -160)
+            ruler(32, 100, -160)
+            return slice(t, 64, 64, 64, 64)
+        end,
+        ask = "The bar has slice margins of 64 on a 256-pixel picture. Its four coloured corners: square, and as big as which white square below?",
+        options = {
+            { text = "Square, as the 64", word = "64" },
+            { text = "Square, as the 32", word = "32" },
+            { text = "Stretched", word = "stretched" },
+            NONE,
+        },
+        expect = STRETCHED,
+        shot = true,
+    },
+    {
+        label = "S3 margins 64 at scale 1/4",
+        run = function(): string?
+            clear()
+            const t = picture(SLICE256, 512, 128, 0, 0)
+            t:SetScale(0.25)
+            ruler(64, -100, -160)
+            ruler(16, 100, -160)
+            return `{slice(t, 64, 64, 64, 64)}, scale {t:GetScale()}, width {t:GetWidth()}`
+        end,
+        ask = "The same bar, its texture at SetScale(0.25). The corners: as big as which white square?",
+        options = {
+            { text = "As the 16", word = "16" },
+            { text = "As the 64", word = "64" },
+            { text = "Stretched", word = "stretched" },
+            NONE,
+        },
+        expect = STRETCHED,
+        shot = true,
+    },
+    {
+        label = "S4 512 picture, margins 128",
+        run = function(): string?
+            clear()
+            const t = picture(SLICE512, 512, 256, 0, 20)
+            ruler(128, -100, -210)
+            ruler(64, 100, -210)
+            return slice(t, 128, 128, 128, 128)
+        end,
+        ask = "A 512-pixel picture, margins 128. Are the corners clean single colours, and as big as which white square?",
+        options = {
+            { text = "Clean, as the 128", word = "128" },
+            { text = "Clean, as the 64", word = "64" },
+            { text = "Colours run on", word = "runon" },
+            NONE,
+        },
+        expect = STRETCHED,
+        shot = true,
+    },
+    {
+        label = "S5 512 picture, margins 64",
+        run = function(): string?
+            clear()
+            const t = picture(SLICE512, 512, 256, 0, 0)
+            return slice(t, 64, 64, 64, 64)
+        end,
+        ask = "The 512-pixel picture with margins 64. Do the corner colours (red, green, blue, yellow) run on into the edges past small corner squares?",
+        options = {
+            { text = "Yes, they run on", word = "runon" },
+            { text = "No, clean corners", word = "clean" },
+            NONE,
+        },
+        expect = `{STRETCHED} If margins count the file's pixels, the colours run on.`,
+        shot = true,
+    },
+    {
+        label = "S6 margins wider than the region",
+        run = function(): string?
+            clear()
+            const a = picture(SLICE256, 96, 96, -120, 0)
+            const b = picture(SLICE256, 64, 128, 120, 0)
+            return `A {slice(a, 64, 64, 64, 64)}; B {slice(b, 80, 16, 16, 16)}`
+        end,
+        ask = "Left: a 96-unit square with corners of 64 (128 across, more than it has). What do its corners do?",
+        options = {
+            { text = "Shrink to fit", word = "shrink" },
+            { text = "Overlap", word = "overlap" },
+            { text = "Cut off", word = "cut" },
+            NONE,
+        },
+        expect = "Right: 64 wide with margins 80 left, 16 right (the screenshot records it).",
+        shot = true,
+    },
+    {
+        label = "S7 SetTexCoord",
+        run = function(): string?
+            clear()
+            const t = picture(SLICE512Q, 512, 128, 0, 0)
+            t:SetTexCoord(0, 0.5, 0, 0.5)
+            return slice(t, 64, 64, 64, 64)
+        end,
+        ask = "The test picture is the top left quarter of a black 512-pixel file, shown with SetTexCoord, margins 64. Does it look like step 2, or is something black?",
+        options = {
+            { text = "Like step 2", word = "same" },
+            { text = "Something black", word = "black" },
+            NONE,
+        },
+        expect = "If the margins ignore the tex coords, the bottom right corner comes from the black part.",
+        shot = true,
+    },
+    {
+        label = "S8 tiled",
+        run = function(): string?
+            clear()
+            const a = picture(SLICE256, 512, 256, -260, 0)
+            const b = picture(SLICE256, 448, 224, 250, 0)
+            for _, t in ipairs({ a, b }) do
+                t:SetTextureSliceMode(Enum.UITextureSliceMode.Tiled)
+            end
+            return `A {slice(a, 64, 64, 64, 64)}; B {slice(b, 64, 64, 64, 64)}`
+        end,
+        ask = "Tiled mode. Left bar (512 wide): how many brightness ramps along its top edge?",
+        options = {
+            { text = "Three", word = "3" },
+            { text = "One long ramp", word = "stretched" },
+            NONE,
+        },
+        expect = "Edges of 384 units, the picture's edge 128: three ramps if tiled from the corner.",
+        shot = true,
+    },
+    {
+        label = "S8 tiled, shorter",
+        ask = "Right bar (448 wide, an edge of 2.5 ramps' length): what does its top edge show?",
+        options = {
+            { text = "2 ramps + half cut", word = "cut" },
+            { text = "Ramps squeezed", word = "squeezed" },
+            { text = "One long ramp", word = "stretched" },
+            NONE,
+        },
+        expect = "Note in the screenshot which end any cut ramp sits at.",
+    },
+    {
+        label = "S9 sliced mask",
+        run = function(): string?
+            clear()
+            const f = box(512, 128, 0, 0)
+            const t = f:CreateTexture()
+            t:SetAllPoints()
+            t:SetColorTexture(1, 0, 0)
+            const m = f:CreateMaskTexture()
+            m:SetAllPoints()
+            m:SetTexture(MASK256, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            m:SetTextureSliceMargins(64, 64, 64, 64)
+            t:AddMaskTexture(m)
+            return `mask {table.concat({ m:GetTextureSliceMargins() }, " ")}`
+        end,
+        ask = "A red bar masked by a rounded square (corner radius 64) with margins 64. Its corners?",
+        options = {
+            { text = "Round", word = "round" },
+            { text = "Stretched ovals", word = "ovals" },
+            { text = "Square", word = "square" },
+            NONE,
+        },
+        expect = "wowlua today: stretched ovals.",
+        shot = true,
+    },
+    {
+        label = "S10 atlas calls",
+        run = function(): string?
+            clear()
+            const t = picture(nil, 10, 10, 0, 0)
+            const parts: string[] = {}
+            for _, name in ipairs(ATLASES) do
+                const info = C_Texture.GetAtlasInfo(name)
+                if info == nil then
+                    parts[#parts + 1] = `{name}: none`
+                else
+                    const data = sliceData(info)
+                    t:SetAtlas(name)
+                    const onAtlas = margins(t)
+                    t:SetTexture(SLICE256)
+                    const swapped = margins(t)
+                    t:SetAtlas(name)
+                    t:SetTextureSliceMargins(0, 0, 0, 0)
+                    const zero = margins(t)
+                    t:SetAtlas(name)
+                    t:ClearTextureSlice()
+                    const cleared = margins(t)
+                    parts[#parts + 1] = `{name}: {info.width}x{info.height}, sliceData {data}; SetAtlas {onAtlas}; then SetTexture {swapped}; SetAtlas + SetTextureSliceMargins(0,0,0,0) {zero}; SetAtlas + ClearTextureSlice {cleared}`
+                end
+            end
+            return table.concat(parts, " | ")
+        end,
+    },
+    {
+        label = "S11 atlases drawn",
+        run = function(): string?
+            clear()
+            picture(nil, 300, 200, -170, 40):SetAtlas("QuestLog-frame")
+            picture(nil, 300, 200, 170, 40):SetAtlas("QuestLog-frame-2x")
+            picture(nil, 400, 38, 0, -130):SetAtlas("UI-HUD-CoolDownManager-Bar-BG")
+            picture(nil, 400, 38, 0, -190):SetAtlas("charactercreate-customize-dropdownbox")
+            return nil
+        end,
+        ask = "Top: QuestLog-frame (left) and its 2x picture (right), both 300 x 200. Are their borders the same thickness?",
+        options = {
+            { text = "Same", word = "same" },
+            { text = "Right one thicker", word = "2x-thicker" },
+            { text = "Right one thinner", word = "2x-thinner" },
+            NONE,
+        },
+        expect = "Below: a tiled bar background and a dropdown box, for the screenshot.",
+        shot = true,
+    },
+    {
+        label = "S12 atlas with margins 0",
+        run = function(): string?
+            clear()
+            picture(nil, 400, 38, 0, 30):SetAtlas("UI-HUD-CoolDownManager-Bar-BG")
+            const b = picture(nil, 400, 38, 0, -30)
+            b:SetAtlas("UI-HUD-CoolDownManager-Bar-BG")
+            return slice(b, 0, 0, 0, 0)
+        end,
+        ask = "The same atlas twice; the lower one then given margins 0, 0, 0, 0 (as Blizzard's nameplates do). Do they look the same?",
+        options = {
+            { text = "Same", word = "same" },
+            { text = "Lower one stretched", word = "stretched" },
+            NONE,
+        },
+        shot = true,
+    },
+    {
+        label = "S13 TRILINEAR",
+        run = function(): string?
+            clear()
+            picture(ZONE256, 256, 256, -300, 0)
+            picture(ZONE256, 48, 48, -60, 0)
+            picture(nil, 48, 48, 40, 0):SetTexture(ZONE256, "CLAMP", "CLAMP", "LINEAR")
+            picture(nil, 48, 48, 140, 0):SetTexture(ZONE256, "CLAMP", "CLAMP", "TRILINEAR")
+            return nil
+        end,
+        ask = "Left: a ring picture at full size. Right of it, three small copies: default, LINEAR, TRILINEAR. Which small ones are a smooth grey (no rings or moiré)?",
+        options = {
+            { text = "Only the last", word = "trilinear" },
+            { text = "All three", word = "all" },
+            { text = "None of them", word = "no-smooth" },
+            NONE,
+        },
+        expect = "wowlua today: all three show rings (no mipmaps).",
+        shot = true,
+    },
+}
+
+local index = 0
+local waiting: Step? = nil
+local shooting = false
+local saved: { [string]: string } = {}
+
+local function out(): { [string]: any }
+    const st = state() :: any
+    st.engineSlices = st.engineSlices ?? {}
+    return st.engineSlices
+end
+
+-- What the client says of each screenshot, under the step it was for.
+local shotFor: string? = nil
+const events = CreateFrame("Frame")
+events:RegisterEvent("SCREENSHOT_SUCCEEDED")
+events:RegisterEvent("SCREENSHOT_FAILED")
+events:SetScript("OnEvent", function(_: any, event: string)
+    if shotFor then
+        const label = shotFor :: string
+        out().shots[label] = `{out().shots[label]} {event}`
+        shotFor = nil
+    end
+end)
+
+const CVARS = { screenshotFormat = "png", screenshotQuality = "10" }
+
+local function restore()
+    for name, value in pairs(saved) do
+        pcall(C_CVar.SetCVar, name, value)
+    end
+    saved = {}
+end
+
+local function stop()
+    waiting = nil
+    shooting = false
+    clear()
+    restore()
+    hidePanel()
+end
+
+local answer: (word: string?) -> ()
+
+local function take(label: string)
+    shooting = true
+    -- A frame for the scene to draw, then the shot.
+    after(0.3, function()
+        if not shooting then
+            return
+        end
+        out().shots[label] = date("%m%d%y_%H%M%S")
+        shotFor = label
+        Screenshot()
+        after(0.5, function() shooting = false end)
+    end)
+end
+
+local function advance()
+    while index < #steps do
+        index += 1
+        const step = steps[index]
+        if step.run then
+            local ok, result = pcall(step.run :: () -> string?)
+            if ok then
+                out()[step.label] = result
+            else
+                out()[step.label] = `error: {tostring(result)}`
+            end
+        end
+        if step.ask then
+            waiting = step
+            showPanel(`StdTest nine-slice: step {index} of {#steps}`, step.ask :: string, step.expect, step.options ?? {}, answer, stop)
+            if step.shot then
+                take(step.label)
+            end
+            return
+        end
+    end
+    waiting = nil
+    clear()
+    restore()
+    stamp("slices-guided")
+    showPanel(
+        "StdTest nine-slice: done",
+        "Recorded, with a screenshot per step in your Screenshots folder (StdTestState.engineSlices.shots has their times). It is written when you log out or /reload.",
+        nil,
+        { { text = "Close", word = "close" } },
+        function() stop() end,
+        stop
+    )
+end
+
+answer = function(word: string?)
+    if shooting then
+        say("engine slices: the screenshot is being taken; answer again in a moment")
+        return
+    end
+    const step = waiting :: Step
+    const recorded = out()[step.label]
+    out()[step.label] = recorded and `{recorded}; seen {word}` or `seen {word}`
+    advance()
+end
+
+export function slicesProbe(word: string?)
+    if word == "extra" and waiting == nil then
+        -- S10 again (it failed on 1.60.1 (71139)), and the cases that run left
+        -- open, measured from one screenshot: nothing to answer.
+        for _, step in ipairs(steps) do
+            if step.label == "S10 atlas calls" then
+                local ok, result = pcall(step.run :: () -> string?)
+                out()[step.label] = ok and tostring(result) or `error: {tostring(result)}`
+            end
+        end
+        restore()
+        for name, value in pairs(CVARS) do
+            saved[name] = C_CVar.GetCVar(name) ?? ""
+            pcall(C_CVar.SetCVar, name, value)
+        end
+        clear()
+        -- C: taller than the picture, margins that fit (one scale for both axes, or one each?).
+        const c = picture(SLICE256, 128, 512, -400, 0)
+        -- D: narrower than tall, margins that fit (sliced, or stretched as S6 B was?).
+        const d = picture(SLICE256, 64, 128, -250, 0)
+        -- E: tiled, edges of 352 = 2.75 ramps (the last cut or squeezed, and at which end?).
+        const e = picture(SLICE256, 480, 256, 150, 0)
+        e:SetTextureSliceMode(Enum.UITextureSliceMode.Tiled)
+        out().shots = out().shots ?? {}
+        out()["S14 extra"] = `C {slice(c, 64, 64, 64, 64)}; D {slice(d, 16, 16, 16, 16)}; E {slice(e, 64, 64, 64, 64)}`
+        take("S14 extra")
+        after(2, function()
+            clear()
+            restore()
+            say(`engine slices extra: recorded, {out()["S10 atlas calls"]}`)
+        end)
+        return
+    end
+    if word == "atlas" and waiting == nil then
+        -- What the S11 screenshot left open, measured from one screenshot.
+        restore()
+        for name, value in pairs(CVARS) do
+            saved[name] = C_CVar.GetCVar(name) ?? ""
+            pcall(C_CVar.SetCVar, name, value)
+        end
+        clear()
+        const parts: string[] = {}
+        for _, name in ipairs(ONE_X) do
+            const info = C_Texture.GetAtlasInfo(name)
+            if info == nil then
+                parts[#parts + 1] = `{name}: none`
+            else
+                parts[#parts + 1] = `{name}: {info.width}x{info.height}, sliceData {sliceData(info)}`
+            end
+        end
+        -- F: two of them drawn, larger than their pictures.
+        picture(nil, 300, 200, -450, 150):SetAtlas("GO-Border-Mainplayer")
+        picture(nil, 560, 360, 100, 150):SetAtlas("housing-wood-frame")
+        -- G: a sliced texture given an atlas without slice data (left), the
+        -- atlas on a fresh texture (right).
+        const g = picture(SLICE256, 192, 192, -450, -250)
+        const before = slice(g, 16, 16, 16, 16)
+        g:SetAtlas(PLAIN_ATLAS)
+        picture(nil, 192, 192, -200, -250):SetAtlas(PLAIN_ATLAS)
+        parts[#parts + 1] = `G {PLAIN_ATLAS} sliceData {sliceData(C_Texture.GetAtlasInfo(PLAIN_ATLAS) ?? {})}: {before}; after SetAtlas {margins(g)}`
+        out().shots = out().shots ?? {}
+        out()["S15 atlas"] = table.concat(parts, " | ")
+        take("S15 atlas")
+        after(2, function()
+            clear()
+            restore()
+            say(`engine slices atlas: recorded, {out()["S15 atlas"]}`)
+        end)
+        return
+    end
+    if word ~= nil then
+        if waiting == nil then
+            say("engine slices: no step is waiting; /stdtest engine slices starts again")
+            return
+        end
+        answer(word)
+        return
+    end
+    restore()
+    for name, value in pairs(CVARS) do
+        saved[name] = C_CVar.GetCVar(name) ?? ""
+        pcall(C_CVar.SetCVar, name, value)
+    end
+    const o = out()
+    o.shots = {}
+    local pw, ph = GetPhysicalScreenSize()
+    o.screen = `physical {pw}x{ph}, UIParent {GetScreenWidth()}x{GetScreenHeight()} at effective scale {UIParent:GetEffectiveScale()}, screenshotFormat {C_CVar.GetCVar("screenshotFormat")}, client {(GetBuildInfo())} ({select(2, GetBuildInfo())})`
+    index = 0
+    clear()
+    advance()
+end

@@ -68,6 +68,7 @@ fn build() -> tempfile::TempDir {
         "collections.wowlua",
         "leftovers.wowlua",
         "layers.wowlua",
+        "panel.wowlua",
         "graphics.wowlua",
         "screen.wowlua",
         "wrap.wowlua",
@@ -2220,7 +2221,7 @@ fn write_misses(file: &str, probe: &str, matched: usize, total: usize, misses: &
 /// made under UIParent; the frame level left out, which the hidden parent
 /// changes) stand in for it. The client's run (the beta's last day,
 /// 13,049 calls) replaced them. Only ever raised.
-const METHODPROBE_MATCHED: usize = 8473;
+const METHODPROBE_MATCHED: usize = 9485;
 
 #[test]
 fn the_engine_answers_the_method_probe_as_the_client_did() {

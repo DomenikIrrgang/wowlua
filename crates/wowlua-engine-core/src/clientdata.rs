@@ -358,7 +358,8 @@ pub fn taxi_nodes(vm: &Vm, ui_map: i64) -> Option<Vec<TaxiNode>> {
 }
 
 /// An atlas as `C_Texture.GetAtlasInfo` answers it: its size, file,
-/// texture coordinates, tiling and its size in the file's pixels.
+/// texture coordinates, tiling, its size in the file's pixels and its
+/// slice margins (left, top, right, bottom) and mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ClientAtlas {
     pub width: f64,
@@ -368,6 +369,7 @@ pub struct ClientAtlas {
     pub tiles_horizontally: bool,
     pub tiles_vertically: bool,
     pub raw: (f64, f64),
+    pub slice: Option<([u32; 4], u8)>,
 }
 
 /// An atlas as the client's tables give it.

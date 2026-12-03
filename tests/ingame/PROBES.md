@@ -548,6 +548,82 @@ the batched run".)
    wowlua: the loose file's negative ID for both getters and the path for
    `GetTextureFilePath` (decision T356, unverified).
 
+## Nine-sliced textures and TRILINEAR (2026-11-29)
+
+How the client draws `SetTextureSliceMargins`, `SetTextureSliceMode`, an
+atlas's own slice data and the `TRILINEAR` filter: wowlua draws a sliced
+texture as one stretched picture and samples without mipmaps (see
+`review/2026-11-29-nine-slice-and-trilinear.md`). Lua cannot read pixels, so
+`/stdtest engine slices` (`src/slices.wowlua`) is guided: 14 steps draw the
+test pictures of `media/slices` (`tools/slice-pictures.py` makes them) in the
+middle of the screen, take a screenshot of each, and ask in a panel at the
+top what they show. About five minutes.
+
+1. in `tests/ingame`: `wowlua install --client _forever_`
+2. in game: `/reload`, then `/stdtest engine slices`, answer each step (the
+   buttons, or `/stdtest engine slices <word>`), then `/reload`
+
+It records into `StdTestState.engineSlices`: each step's answer with what
+its calls returned; `S10 atlas calls` the atlases' `sliceData` and the
+margins `GetTextureSliceMargins` gives after `SetAtlas`, a texture swap,
+margins 0 and `ClearTextureSlice`; `shots` the time each screenshot was taken
+(the file is `Screenshots/WoWScrnShot_<time>`, plus the client's
+`SCREENSHOT_SUCCEEDED`/`FAILED`); `screen` the physical and UI sizes and
+scale, which turn a screenshot's pixels into units. Screenshots are taken as
+PNG (`screenshotFormat`) for the run and the setting is put back after.
+`/stdtest engine slices extra` reruns `S10 atlas calls` and records `S14 extra`
+(three more cases, measured from one screenshot, nothing to answer).
+`/stdtest engine slices atlas` records `S15 atlas`, likewise: the `sliceData`
+of five sliced atlases whose members are all 1x but of different sizes
+two of them drawn (F), and G: a texture with margins 16 given
+`communities-icon-chat` (no slice data) by `SetAtlas`, next to the same atlas
+on a fresh texture.
+
+Seen in 1.60.1 (71139), 2026-11-29 (measured from the screenshots, 3481x1403 at
+UI scale 0.64):
+
+- Margins count the picture's pixels (with `SetTexCoord`, the sub-rectangle's:
+  S7 matched S2, nothing black) and draw at one scale for both axes,
+  min(1, width / picture width, height / picture height), in the texture's
+  own coordinates. S2 (256 picture, 512x128, margins 64): square 32-unit
+  corners. S4 (512 picture, 512x256, margins 128): 64. S3 (`SetScale(0.25)`,
+  2048x512 in its own coordinates): capped at 1, so 64 own units, 16 on screen.
+  S5: corners 32, the corner colours run on into the edges.
+- A region smaller than the picture both ways draws as the plain stretched
+  picture, whatever the margins: S6 A (96 square, margins 64), S6 B (64x128,
+  margins 80 16 16 16) and `S14 extra` D (64x128, margins 16, which fit)
+  measure exactly as stretched. Smaller one way only, the single scale holds:
+  `S14 extra` C (128x512, margins 64) has square 32-unit corners.
+- Tiled (S8): the edges tile from the corners, a tile being the picture's edge
+  at the same scale: A three 128-unit ramps, B (scale 0.875) three of 112. B
+  was answered "one long ramp", but the screenshot shows three. `S14 extra` E
+  (480x256, edges of 2.75 tiles): whole tiles from the top left corner, the
+  last one cut off at the right.
+- A sliced mask (S9) follows the same rule: round corners of radius 32.
+- `SetAtlas("UI-HUD-CoolDownManager-Bar-BG")` sets mode 1 (Tiled): the atlas's
+  slice data applies. Margins 0 after it change the picture (S12, answered
+  "none": the two bars differ). `QuestLog-frame-2x` does not exist (S11 right
+  empty).
+- S10 (from `extra`): `GetAtlasInfo().sliceData` is there (QuestLog-frame,
+  107x107: 106 106 106 106 mode 1; UI-HUD-CoolDownManager-Bar-BG, 132x19:
+  242 14 20 22 mode 1; charactercreate-customize-dropdownbox, 150x38: 1 1 1 1
+  mode 0). Margins past the atlas's size: the file's pixels (S11: the bar
+  background's left corner ends 121 units in, not 242). `SetAtlas` puts them into the getters;
+  a later `SetTexture` keeps margins and mode; `SetTextureSliceMargins(0, 0,
+  0, 0)` zeroes the margins and keeps the mode; after `ClearTextureSlice`
+  both getters return no values at all (not nil).
+- S15 (from `atlas`, 2026-11-30): 1x members of several sizes answer the
+  table's margins, not scaled to the larger member: `GO-Border-Mainplayer`
+  (96x86 and 48x43) 16, `UI-HUD-ExperienceBar-Frame-Camelot` 234 0 234 0,
+  `UI-HUD-ExperienceBar-Fill-Experience-Camelot` 358 0 18 0,
+  `housing-wood-frame` 64 mode 1, `options_frame_child` 7. So the table counts
+  units and a 2x member's answer is twice it. F: the border's cut corners are
+  16 units. G: `SetAtlas` with an atlas without slice data clears the slicing
+  (both getters no values; drawn as the fresh texture beside it).
+- `TRILINEAR` mipmaps, the default and `LINEAR` do not (S13): the 48-unit
+  copies' grey spread is 67, 67 and 14. Answered "none" for the rings left
+  at the centre.
+
 ## Minimap
 
 wowlua draws the minimap's terrain at the long-known zoom spans and the

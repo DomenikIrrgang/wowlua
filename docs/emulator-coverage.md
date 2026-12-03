@@ -379,7 +379,7 @@ The modules that answer, by how many functions and methods:
 | Module | Kind | Functions and methods |
 |--------|------|----------------------:|
 | `extras` | fill-in | 1,482 |
-| `widgets` | model | 637 |
+| `widgets` | model | 635 |
 | `globalsinfo` | fill-in | 523 |
 | `content` | fill-in | 510 |
 | `leftovers2` | fill-in | 386 |
@@ -389,7 +389,7 @@ The modules that answer, by how many functions and methods:
 | `recorded` | recorded | 314 |
 | `systeminfo` | fill-in | 307 |
 | `iteminfo` | fill-in | 228 |
-| `methods3` | fill-in | 216 |
+| `methods3` | fill-in | 218 |
 | `vm` | model | 198 |
 | `spellinfo` | fill-in | 197 |
 | `unitinfo` | fill-in | 172 |
@@ -546,7 +546,7 @@ widget's recorded value where `/stdtest engine` recorded one):
 | `TabardModel` | 6 | 0 | 0 | 6 | 0 |
 | `TabardModelBase` | 7 | 1 | 0 | 6 | 0 |
 | `Texture` | 4 | 4 | 0 | 0 | 0 |
-| `TextureBase` | 52 | 33 | 0 | 19 | 0 |
+| `TextureBase` | 52 | 31 | 0 | 21 | 0 |
 | `TextureCoordTranslation` | 2 | 1 | 0 | 1 | 0 |
 | `TimedSignalMap` | 8 | 8 | 0 | 0 | 0 |
 | `Tooltip` | 9 | 3 | 0 | 6 | 0 |
@@ -555,7 +555,7 @@ widget's recorded value where `/stdtest engine` recorded one):
 | `UnitPositionFrame` | 12 | 4 | 0 | 8 | 0 |
 | `VectorGraphics` | 4 | 1 | 0 | 3 | 0 |
 | `VertexColor` | 4 | 2 | 0 | 2 | 0 |
-| **All** | 1,477 | 1,001 | 19 | 457 | 0 |
+| **All** | 1,477 | 999 | 19 | 459 | 0 |
 
 ## Verification against the client
 
@@ -570,7 +570,7 @@ locally and CI skips them.
 |------------|--------:|---:|------:|
 | Full probe (`/stdtest engine fullprobe`: every C function with many arguments) | 33,065 | 33,727 | 98.0% |
 | Answers battery (`/stdtest engine answers`: the calls Blizzard's UI makes) | 6,129 | 6,229 | 98.4% |
-| Method probe (`/stdtest engine methodprobe`: every widget method) | 8,473 | 13,049 | 64.9% |
+| Method probe (`/stdtest engine methodprobe`: every widget method) | 9,485 | 13,049 | 72.7% |
 | Maps (`/stdtest engine maps`: each map's data) | 3,028 | 3,028 | 100.0% |
 | Damage meter (its events in the recorded fights) | 557 | 561 | 99.3% |
 
@@ -1766,7 +1766,7 @@ page changes only when a rule is added, removed or reworded.
 
 - [measures.rs](../crates/wowlua-engine-core/src/measures.rs): What regions measure and hold beyond their setters: a font string's lines and height (on the engine's text model: 6 u...
 - [measures.rs](../crates/wowlua-engine-core/src/measures.rs): Whether the widget or one in it (its children, theirs, …) shows a text set from a secret, shown or hidden (decision T...
-- [measures.rs](../crates/wowlua-engine-core/src/measures.rs): A texture's atlas set (`SetAtlas(atlas, useAtlasSize)`, a button's `SetXAtlas`): with `useAtlasSize`, the texture tak...
+- [measures.rs](../crates/wowlua-engine-core/src/measures.rs): A texture's atlas set (`SetAtlas(atlas, useAtlasSize)`, a button's `SetXAtlas`): the texture takes the atlas's slice...
 - [measures.rs](../crates/wowlua-engine-core/src/measures.rs): The file a texture shows, by ID, as `GetTexture()` and `GetTextureFileID()` answer: one value.
 - [measures.rs](../crates/wowlua-engine-core/src/measures.rs): `EditBox:GetTextInsets()`: what `SetTextInsets` set, else none (unverified: a fresh edit box's, not recorded).
 - [measures.rs](../crates/wowlua-engine-core/src/measures.rs): `Minimap:GetZoomLevels()`: 6 (zooms 0 to 5).
@@ -2535,6 +2535,7 @@ in [tests/ingame/PROBES.md](../tests/ingame/PROBES.md):
 - Regressions and other flavors
 - Model frames' cameras
 - Textures the screenshots draw
+- Nine-sliced textures and TRILINEAR (2026-11-29)
 - Minimap
 - Unanchored textures and slider thumbs
 - Owed from the M12 screenshots (next beta, about 2026-11-07)

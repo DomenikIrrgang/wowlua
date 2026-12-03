@@ -449,7 +449,8 @@ pub fn control_set_cvar(vm: &mut Vm, c: NativeCall) -> Ret {
 
 /// `C_Texture.GetAtlasInfo(atlas)`: the client's atlas (its tables,
 /// `measures::atlas`, decision T238): its size, file, texture coordinates,
-/// tiling and raw size (`rawSize`, a `Vector2D`), the name as asked; an
+/// tiling, raw size (`rawSize`, a `Vector2D`) and slice data (`sliceData`,
+/// where the client has some), the name as asked; an
 /// atlas the client lacks, or the empty name, nothing (the full probe,
 /// 1.60.1: "" and "x").
 fn atlas_info(vm: &mut Vm, c: NativeCall) -> Ret {
@@ -497,6 +498,20 @@ fn atlas_info(vm: &mut Vm, c: NativeCall) -> Ret {
         {
             set(vm, "rawSize", v);
         }
+    }
+    if let Some(([l, top, r, b], mode)) = info.and_then(|i| i.slice) {
+        let d = vm.new_table();
+        for (k, v) in [
+            ("marginLeft", l),
+            ("marginTop", top),
+            ("marginRight", r),
+            ("marginBottom", b),
+            ("sliceMode", u32::from(mode)),
+        ] {
+            let key = vm.str(k);
+            let _ = vm.heap.table_mut(d).set(key, Value::Num(f64::from(v)));
+        }
+        set(vm, "sliceData", Value::Table(d));
     }
     Ok(vec![Value::Table(t)])
 }

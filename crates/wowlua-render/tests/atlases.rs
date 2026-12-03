@@ -75,4 +75,26 @@ fn the_client_atlases_answer_as_recorded() {
         .filter(|w| !w.contains("common-sidetab-mask"))
         .collect();
     assert!(unexplained.is_empty(), "{unexplained:?}");
+    // `GetAtlasInfo(name).sliceData` as 1.60.1 (71139) answered it
+    // (`/stdtest engine slices extra`, S10, and `atlas`, S15: 1x members
+    // of several sizes answer the table's margins).
+    for (name, slice) in [
+        ("GO-Border-Mainplayer", ([16, 16, 16, 16], 0)),
+        ("UI-HUD-ExperienceBar-Frame-Camelot", ([234, 0, 234, 0], 0)),
+        (
+            "UI-HUD-ExperienceBar-Fill-Experience-Camelot",
+            ([358, 0, 18, 0], 0),
+        ),
+        ("housing-wood-frame", ([64, 64, 64, 64], 1)),
+        ("options_frame_child", ([7, 7, 7, 7], 0)),
+        ("QuestLog-frame", ([106, 106, 106, 106], 1)),
+        ("UI-HUD-CoolDownManager-Bar-BG", ([242, 14, 20, 22], 1)),
+        ("charactercreate-customize-dropdownbox", ([1, 1, 1, 1], 0)),
+    ] {
+        assert_eq!(
+            ours[&name.to_ascii_lowercase()].slice,
+            Some(slice),
+            "{name}"
+        );
+    }
 }

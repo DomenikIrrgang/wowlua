@@ -72,6 +72,21 @@ pub struct Mask {
     pub rect: Rect,
     pub region: [f32; 4],
     pub atlas: Option<String>,
+    /// Its slicing, as a texture's.
+    pub slice: Option<Slice>,
+    /// Screen pixels per UI unit of the mask (its effective scale).
+    pub unit: f32,
+}
+
+/// A texture's nine-slicing (`SetTextureSliceMargins`, `SetTextureSliceMode`,
+/// an atlas's slice data): its margins (left, top, right, bottom) in the
+/// picture's units, whether the edges and middle tile, and an atlas's size
+/// in units (a file's picture is its pixels, a unit each).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slice {
+    pub margins: [f32; 4],
+    pub tiled: bool,
+    pub picture: Option<(f32, f32)>,
 }
 
 /// How a texture's image continues past its edge on an axis, as
@@ -124,6 +139,11 @@ pub struct Quad {
     /// the minimum's color (left, bottom) and the maximum's (right, top),
     /// times `color`.
     pub gradient: Option<(bool, [f32; 4], [f32; 4])>,
+    /// Its slicing, where its margins are set.
+    pub slice: Option<Slice>,
+    /// Drawn from mipmaps (`SetTexture(file, h, v, "TRILINEAR")`): a picture
+    /// drawn smaller than its file averages its texels.
+    pub trilinear: bool,
 }
 
 /// A run of characters of one color.
@@ -974,6 +994,9 @@ fn masks_of(vm: &Vm, id: WidgetId) -> Vec<Mask> {
             rect,
             region: base.unwrap_or([0.0, 1.0, 0.0, 1.0]),
             atlas: first(vm, m, "Atlas").and_then(|v| text_of(vm, v)),
+            slice: slice_of(vm, m),
+            // The client draws a mask without its own `SetScale` (decision T672).
+            unit: unit_of(vm, m) / (engine(vm).world.widgets[m.0].scale as f32).max(1e-6),
         });
     }
     out
@@ -1034,6 +1057,38 @@ fn wrap_of(vm: &Vm, id: WidgetId) -> (Wrap, Wrap) {
     (mode(1), mode(2))
 }
 
+/// A texture's slicing: its margins as set (by `SetTextureSliceMargins` or
+/// its atlas), Tiled when its mode is 1. An atlas's margins count its
+/// file's pixels (`rawSize`), drawn in its units: a 2x atlas's half as many
+/// (decision T671).
+fn slice_of(vm: &Vm, id: WidgetId) -> Option<Slice> {
+    let m = args(vm, id, "TextureSliceMargins")?;
+    let n = |i: usize| num(vm, m.get(i), 0.0) as f32;
+    let atlas = first(vm, id, "Atlas")
+        .and_then(|v| text_of(vm, v))
+        .and_then(|name| crate::measures::atlas(vm, &name));
+    let size = atlas.and_then(|a| Some((a.width? as f32, a.height? as f32)));
+    let raw = atlas
+        .and_then(|a| a.info.as_ref()?.raw)
+        .map(|(w, h)| (w as f32, h as f32));
+    let (kx, ky) = match (size, raw) {
+        (Some((w, h)), Some((rw, rh))) if rw > 0.0 && rh > 0.0 => (w / rw, h / rh),
+        _ => (1.0, 1.0),
+    };
+    Some(Slice {
+        margins: [n(0) * kx, n(1) * ky, n(2) * kx, n(3) * ky],
+        tiled: num(vm, first(vm, id, "TextureSliceMode").as_ref(), 0.0) == 1.0,
+        picture: size,
+    })
+}
+
+/// `SetTexture`'s fourth argument `"TRILINEAR"` (any case).
+fn trilinear_of(vm: &Vm, id: WidgetId) -> bool {
+    args(vm, id, "Texture")
+        .and_then(|a| a.get(3).and_then(|v| text_of(vm, *v)))
+        .is_some_and(|f| f.eq_ignore_ascii_case("TRILINEAR"))
+}
+
 fn quad_of(vm: &Vm, id: WidgetId) -> Option<Quad> {
     let (image, base, tile, plain) = image_of(vm, id)?;
     let mut rect = rect_of(vm, id)?;
@@ -1083,6 +1138,8 @@ fn quad_of(vm: &Vm, id: WidgetId) -> Option<Quad> {
         unit: unit_of(vm, id),
         snap: crate::measures::snaps_to_pixel_grid(vm, id),
         gradient: gradient_of(vm, id),
+        slice: slice_of(vm, id),
+        trilinear: trilinear_of(vm, id),
     })
 }
 
@@ -1195,6 +1252,8 @@ fn inline_quad(vm: &Vm, id: WidgetId, file: &str, atlas: bool, place: Rect) -> O
         unit: unit_of(vm, id),
         snap: true,
         gradient: None,
+        slice: None,
+        trilinear: false,
     })
 }
 
@@ -2023,6 +2082,8 @@ fn minimap_mask(vm: &Vm, f: WidgetId, rect: Rect) -> Option<Mask> {
             rect,
             region: [c[0] as f32, c[1] as f32, c[2] as f32, c[3] as f32],
             atlas: Some(name.to_string()),
+            slice: None,
+            unit: 1.0,
         })
     };
     let file = |image: Image| Mask {
@@ -2030,6 +2091,8 @@ fn minimap_mask(vm: &Vm, f: WidgetId, rect: Rect) -> Option<Mask> {
         rect,
         region: [0.0, 1.0, 0.0, 1.0],
         atlas: None,
+        slice: None,
+        unit: 1.0,
     };
     Some(match set? {
         Ok(name) => atlas(&name).unwrap_or_else(|| file(Image::File(name))),
@@ -2172,6 +2235,8 @@ fn minimap_tiles(vm: &mut Vm, f: WidgetId) -> Vec<Quad> {
                 // Whole tiles meet without gaps.
                 snap: false,
                 gradient: None,
+                slice: None,
+                trilinear: false,
             });
         }
     }
@@ -2249,6 +2314,8 @@ fn minimap_icon(
         unit: look.unit,
         snap: false,
         gradient: None,
+        slice: None,
+        trilinear: false,
     }
 }
 
@@ -2377,6 +2444,8 @@ fn minimap_arrow(vm: &mut Vm, f: WidgetId) -> Option<Quad> {
         unit,
         snap: true,
         gradient: None,
+        slice: None,
+        trilinear: false,
     })
 }
 
@@ -2433,6 +2502,8 @@ fn unit_position_player(vm: &mut Vm, f: WidgetId) -> Option<Quad> {
         unit,
         snap: true,
         gradient: None,
+        slice: None,
+        trilinear: false,
     })
 }
 

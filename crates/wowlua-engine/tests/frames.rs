@@ -2508,17 +2508,23 @@ impl wowlua_engine::clientdata::ClientData for NewAtlas {
         None
     }
     fn atlas(&self, name: &str) -> Option<wowlua_engine::clientdata::ClientAtlas> {
-        (name.eq_ignore_ascii_case("New-Build-Atlas")).then_some(
-            wowlua_engine::clientdata::ClientAtlas {
-                width: 32.0,
-                height: 16.0,
-                file: 123456,
-                coords: [0.0, 0.5, 0.25, 0.75],
-                tiles_horizontally: true,
-                tiles_vertically: false,
-                raw: (64.0, 32.0),
-            },
-        )
+        let atlas = wowlua_engine::clientdata::ClientAtlas {
+            width: 32.0,
+            height: 16.0,
+            file: 123456,
+            coords: [0.0, 0.5, 0.25, 0.75],
+            tiles_horizontally: true,
+            tiles_vertically: false,
+            raw: (64.0, 32.0),
+            slice: Some(([4, 2, 4, 2], 1)),
+        };
+        if name.eq_ignore_ascii_case("New-Plain-Atlas") {
+            return Some(wowlua_engine::clientdata::ClientAtlas {
+                slice: None,
+                ..atlas
+            });
+        }
+        (name.eq_ignore_ascii_case("New-Build-Atlas")).then_some(atlas)
     }
 }
 
@@ -2540,6 +2546,143 @@ return tostring(C_Texture.GetAtlasExists('New-Build-Atlas')), i.width, i.height,
     i.rightTexCoord, tostring(i.tilesHorizontally)",
     );
     assert_eq!(r, ["true", "32", "16", "123456", "0.5", "true"]);
+}
+
+/// An atlas's slice data (decision T671, `/stdtest engine slices`):
+/// `GetAtlasInfo` answers it, `SetAtlas` puts it into the texture's
+/// getters, a later `SetTexture` keeps it, margins 0 keep the mode, and
+/// `ClearTextureSlice`, or an atlas without slice data (S15), leaves both
+/// getters without values.
+#[test]
+fn an_atlas_slices_the_texture_it_is_set_on() {
+    let mut vm = vm();
+    wowlua_engine::clientdata::set(&mut vm, std::sync::Arc::new(NewAtlas));
+    let r = run(
+        &mut vm,
+        "local d = C_Texture.GetAtlasInfo('New-Build-Atlas').sliceData
+local t = UIParent:CreateTexture()
+t:SetAtlas('New-Build-Atlas')
+local a = strjoin(' ', t:GetTextureSliceMargins()) .. ' ' .. t:GetTextureSliceMode()
+t:SetTexture('Interface\\Buttons\\WHITE8X8')
+local b = strjoin(' ', t:GetTextureSliceMargins()) .. ' ' .. t:GetTextureSliceMode()
+t:SetTextureSliceMargins(0, 0, 0, 0)
+local c = t:GetTextureSliceMode()
+t:ClearTextureSlice()
+local e = select('#', t:GetTextureSliceMargins()) + select('#', t:GetTextureSliceMode())
+t:SetTextureSliceMargins(16, 16, 16, 16)
+t:SetAtlas('New-Plain-Atlas')
+local f = select('#', t:GetTextureSliceMargins()) + select('#', t:GetTextureSliceMode())
+return strjoin(' ', d.marginLeft, d.marginTop, d.marginRight, d.marginBottom, d.sliceMode),
+    a, b, c, e, f",
+    );
+    assert_eq!(r, ["4 2 4 2 1", "4 2 4 2 1", "4 2 4 2 1", "1", "0", "0"]);
+}
+
+/// A mask texture keeps its `SetScale` (`GetScale` reads it back) but is
+/// drawn without it: a sliced mask's corners are as big as unscaled
+/// (decision T672, retail 12.1).
+#[test]
+fn a_mask_is_drawn_without_its_own_scale() {
+    let mut vm = vm();
+    let r = run(
+        &mut vm,
+        "local b = CreateFrame('Frame', nil, UIParent)
+b:SetSize(300, 80)
+b:SetPoint('CENTER')
+local t = b:CreateTexture()
+t:SetAllPoints(b)
+t:SetColorTexture(1, 0, 0)
+local m = b:CreateMaskTexture()
+m:SetTexture('Interface\\\\Buttons\\\\WHITE8X8')
+m:SetTextureSliceMargins(112, 112, 112, 112)
+m:SetScale(1 / 16)
+m:SetAllPoints(b)
+t:AddMaskTexture(m)
+return m:GetScale()",
+    );
+    assert_eq!(r, ["0.0625"]);
+    let scene = wowlua_engine::scene::build(&mut vm);
+    let q = scene
+        .items
+        .iter()
+        .find_map(|i| match i {
+            wowlua_engine::scene::Item::Quad(q) if q.masks.len() == 1 => Some(q),
+            _ => None,
+        })
+        .expect("the masked texture");
+    assert_eq!(q.masks[0].unit, q.unit);
+}
+
+/// A texture's slice setters as the method probe recorded them: nothing
+/// set, no values; margins whole (1.5 kept as 1) and the mode Stretched
+/// with them; "x" for the mode read as 0; a margin of -1, or none, and a
+/// mode of 2 refused naming the method.
+#[test]
+fn slice_setters_check_and_read_back_as_the_client_does() {
+    let mut vm = vm();
+    let r = run(
+        &mut vm,
+        "local t = UIParent:CreateTexture()
+local fresh = select('#', t:GetTextureSliceMargins()) + select('#', t:GetTextureSliceMode())
+t:SetTextureSliceMargins(1.5, 2, 3, 2147483647)
+local m = strjoin(' ', t:GetTextureSliceMargins()) .. ' ' .. t:GetTextureSliceMode()
+t:SetTextureSliceMode('x')
+local x = t:GetTextureSliceMode()
+local function why(f)
+    return (select(2, pcall(f)):gsub('^.-: bad', 'bad'))
+end
+return fresh, m, x, why(function() t:SetTextureSliceMargins(-1, 1, 1, 1) end),
+    why(function() t:SetTextureSliceMargins(1, 1, 1, nil) end),
+    why(function() t:SetTextureSliceMode(2) end)",
+    );
+    assert_eq!(
+        r,
+        [
+            "0",
+            "1 2 3 2147483647 0",
+            "0",
+            "bad argument #1 to 'SetTextureSliceMargins' (outside of expected range 0 to \
+             4294967295 - Usage: self:SetTextureSliceMargins(left, top, right, bottom))",
+            "bad argument #4 to 'SetTextureSliceMargins' (Usage: \
+             self:SetTextureSliceMargins(left, top, right, bottom))",
+            "bad argument #1 to 'SetTextureSliceMode' (Usage: self:SetTextureSliceMode(sliceMode))",
+        ]
+    );
+}
+
+/// The scene carries a texture's slicing and its `TRILINEAR` filter to the
+/// renderer.
+#[test]
+fn the_scene_carries_slicing_and_trilinear() {
+    use wowlua_engine::scene::{Item, Slice};
+    let mut vm = vm();
+    run(
+        &mut vm,
+        "local t = UIParent:CreateTexture()
+t:SetSize(100, 100)
+t:SetPoint('CENTER')
+t:SetTexture('Interface\\Buttons\\WHITE8X8', 'CLAMP', 'CLAMP', 'TRILINEAR')
+t:SetTextureSliceMargins(8, 4, 8, 4)
+t:SetTextureSliceMode(Enum.UITextureSliceMode.Tiled)",
+    );
+    let scene = wowlua_engine::scene::build(&mut vm);
+    let q = scene
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Quad(q) if q.slice.is_some() => Some(q),
+            _ => None,
+        })
+        .expect("the sliced texture");
+    assert_eq!(
+        q.slice,
+        Some(Slice {
+            margins: [8.0, 4.0, 8.0, 4.0],
+            tiled: true,
+            picture: None,
+        })
+    );
+    assert!(q.trilinear);
 }
 
 /// `BNGetInfo()` answers the account; given an argument, nothing (both
