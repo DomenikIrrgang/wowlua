@@ -3742,6 +3742,35 @@ pub fn died(vm: &mut Vm, me: UnitId, lootable: bool) {
     }
     crate::auras::died(vm, me);
     fire_unit(vm, "UNIT_HEALTH", me, &[]);
+    if corpse_without_nameplate(vm, me) && engine(vm).units.nameplates.contains(&Some(me)) {
+        // Forever's combat, auradeath and quest recordings remove the
+        // plate about 0.3 seconds after clearing the target.
+        let callback = vm.native_with(
+            "removeCorpseNameplate",
+            remove_corpse_nameplate,
+            vec![Value::Num(me.0 as f64)],
+        );
+        crate::clock::after_engine(vm, 0.3, callback);
+    }
+}
+
+fn corpse_without_nameplate(vm: &Vm, me: UnitId) -> bool {
+    let e = engine(vm);
+    let unit = &e.units.list[me.0];
+    e.flavor == "camelot"
+        && unit.dead
+        && !unit.player
+        && matches!(unit.reaction, Reaction::Hostile | Reaction::Neutral)
+}
+
+fn remove_corpse_nameplate(vm: &mut Vm, c: NativeCall) -> Ret {
+    if let Value::Num(index) = c.upvals[0] {
+        let me = UnitId(index as usize);
+        if corpse_without_nameplate(vm, me) {
+            remove_unit_nameplate(vm, me);
+        }
+    }
+    Ok(vec![])
 }
 
 /// `unit:setPower(n, { frequent?, powerType? })`: its power now `n`
@@ -4625,6 +4654,9 @@ pub fn player_out_of_combat(vm: &mut Vm) {
 
 fn control_show_nameplate(vm: &mut Vm, c: NativeCall) -> Ret {
     let me = this(vm, &c)?;
+    if corpse_without_nameplate(vm, me) {
+        return Ok(vec![]);
+    }
     // `{ entering = true }` (a world profile's units): before the login,
     // Blizzard's nameplate driver has no options yet, so the nameplate
     // waits for the player to enter the world.
@@ -4743,7 +4775,7 @@ fn follow_plates(vm: &mut Vm) {
             .iter()
             .position(|n| *n == Some(me));
         match (plate_spot(vm, me), slot) {
-            (Some(_), None) => {
+            (Some(_), None) if !corpse_without_nameplate(vm, me) => {
                 let _ = show_nameplate(vm, me);
             }
             (Some(_), Some(i)) => {
@@ -4755,7 +4787,7 @@ fn follow_plates(vm: &mut Vm) {
                 fire(vm, "NAME_PLATE_UNIT_REMOVED", &[token]);
                 engine_mut(vm).units.nameplates[i] = None;
             }
-            (None, None) => {}
+            (_, None) => {}
         }
     }
 }
@@ -4798,7 +4830,7 @@ fn plate_by_settings(vm: &mut Vm, me: UnitId) -> bool {
 pub fn show_waiting_nameplates(vm: &mut Vm) {
     for me in std::mem::take(&mut engine_mut(vm).units.waiting_plates) {
         // (at a place: the camera shows it, T521)
-        if crate::character::place_of(vm, me).is_some() {
+        if crate::character::place_of(vm, me).is_some() || corpse_without_nameplate(vm, me) {
             continue;
         }
         let _ = show_nameplate(vm, me);
@@ -5049,6 +5081,11 @@ fn control_hide_nameplate(vm: &mut Vm, c: NativeCall) -> Ret {
     let me = this(vm, &c)?;
     engine_mut(vm).units.waiting_plates.retain(|u| *u != me);
     engine_mut(vm).units.wanted_plates.retain(|u| *u != me);
+    remove_unit_nameplate(vm, me);
+    Ok(vec![])
+}
+
+fn remove_unit_nameplate(vm: &mut Vm, me: UnitId) {
     let slot = engine(vm)
         .units
         .nameplates
@@ -5059,7 +5096,6 @@ fn control_hide_nameplate(vm: &mut Vm, c: NativeCall) -> Ret {
         fire(vm, "NAME_PLATE_UNIT_REMOVED", &[token]);
         engine_mut(vm).units.nameplates[i] = None;
     }
-    Ok(vec![])
 }
 
 /// Every nameplate removed (`NAME_PLATE_UNIT_REMOVED` each: leaving the
