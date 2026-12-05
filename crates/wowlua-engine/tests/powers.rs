@@ -281,3 +281,147 @@ return table.concat(seen, ' ')"
         ["UNIT_POWER_UPDATE:player:COMBO_POINTS UNIT_DISPLAYPOWER:player"]
     );
 }
+
+/// Legacy combo points belong to one unit, not the selected token or a
+/// nameplate frame. Resource writes exercise the engine rather than a Lua stub.
+#[test]
+fn combo_points_follow_their_target_and_nameplate_aliases() {
+    let mut vm = vm();
+    assert_eq!(
+        run(
+            &mut vm,
+            r#"
+mock.setPlayer({ class = 'DRUID', powerType = 3 })
+local first = mock.spawnUnit({ name = 'First' })
+local second = mock.spawnUnit({ name = 'Second' })
+first:showNameplate()
+second:showNameplate()
+mock.player:target(first)
+mock.player:setPower(2, { powerType = 'COMBO_POINTS' })
+assert(GetComboPoints('player', 'target') == 2)
+assert(GetComboPoints('player', 'nameplate1') == 2)
+assert(GetComboPoints('player', 'nameplate2') == 0)
+assert(GetComboPoints('none', 'target') == 0)
+assert(GetComboPoints('player', 'none') == 0)
+assert(not issecretvalue(GetComboPoints('player', 'target')))
+mock.player:target(second)
+assert(GetComboPoints('player', 'target') == 0)
+assert(GetComboPoints('player', 'nameplate1') == 2)
+mock.player:setPower(2, { powerType = 'COMBO_POINTS' })
+assert(GetComboPoints('player', 'nameplate1') == 0)
+assert(GetComboPoints('player', 'nameplate2') == 2)
+first:hideNameplate()
+second:hideNameplate()
+local third = mock.spawnUnit({ name = 'Third' })
+third:showNameplate()
+assert(GetComboPoints('player', 'nameplate1') == 0)
+mock.player:target(third)
+mock.player:setPower(3, { powerType = 'COMBO_POINTS', frequent = true })
+return GetComboPoints('player', 'target'), GetComboPoints('player', 'nameplate1')
+"#
+        ),
+        ["3", "3"]
+    );
+}
+
+#[test]
+fn combo_target_change_fires_even_when_the_count_is_unchanged() {
+    let mut vm = vm();
+    assert_eq!(
+        run(
+            &mut vm,
+            r#"
+mock.setPlayer({ class = 'ROGUE' })
+local first = mock.spawnUnit({ name = 'First' })
+local second = mock.spawnUnit({ name = 'Second' })
+local changes = 0
+local f = CreateFrame('Frame')
+f:RegisterEvent('COMBO_TARGET_CHANGED')
+f:SetScript('OnEvent', function() changes = changes + 1 end)
+mock.player:target(first)
+mock.player:setPower(2, { powerType = 4 })
+assert(changes == 1)
+mock.player:setPower(3, { powerType = 4 })
+assert(changes == 1)
+mock.player:target(second)
+mock.player:setPower(3, { powerType = 4, frequent = true })
+assert(changes == 2)
+mock.player:setPower(0, { powerType = 4 })
+assert(changes == 3)
+mock.player:setPower(0, { powerType = 4 })
+return changes, GetComboPoints('player', 'target')
+"#
+        ),
+        ["3", "0"]
+    );
+}
+
+#[test]
+fn combo_points_use_the_source_and_clamp_to_its_resource_maximum() {
+    let mut vm = vm();
+    assert_eq!(
+        run(
+            &mut vm,
+            r#"
+mock.setPlayer({ class = 'DRUID', powerType = 3 })
+local victim = mock.spawnUnit({ name = 'Victim' })
+local rogue = mock.spawnUnit({ name = 'Rogue', class = 'ROGUE' })
+victim:showNameplate()
+rogue:showNameplate()
+mock.player:target(victim)
+rogue:target(victim)
+mock.player:setPower(9, { powerType = 4 })
+rogue:setPower(3, { powerType = 4 })
+assert(GetComboPoints('player', 'target') == 5)
+assert(GetComboPoints('nameplate2', 'target') == 3)
+mock.player:enterCombat()
+assert(not issecretvalue(GetComboPoints('player', 'target')))
+mock.player:setPower(-1, { powerType = 4 })
+return GetComboPoints('player', 'target'), GetComboPoints('nameplate2', 'target')
+"#
+        ),
+        ["0", "3"]
+    );
+}
+
+#[test]
+fn combo_data_updates_bind_only_explicit_combo_writes() {
+    let mut vm = vm();
+    assert_eq!(
+        run(
+            &mut vm,
+            r#"
+mock.setPlayer({ class = 'DRUID', powerType = 3 })
+local first = mock.spawnUnit({ name = 'First' })
+local second = mock.spawnUnit({ name = 'Second' })
+first:showNameplate()
+mock.player:target(first)
+mock.player:update({ powers = { COMBO_POINTS = { current = 3 } } })
+assert(GetComboPoints('player', 'target') == 3)
+mock.player:target(second)
+mock.player:update({ power = 70 })
+assert(GetComboPoints('player', 'target') == 0)
+assert(GetComboPoints('player', 'nameplate1') == 3)
+local changes = 0
+local frame = CreateFrame('Frame')
+frame:RegisterEvent('COMBO_TARGET_CHANGED')
+frame:SetScript('OnEvent', function() changes = changes + 1 end)
+mock.player:update({ powers = { COMBO_POINTS = { max = 5 } } })
+mock.player:update({ powers = { COMBO_POINTS = {} } })
+assert(GetComboPoints('player', 'target') == 0)
+assert(GetComboPoints('player', 'nameplate1') == 3)
+mock.player:update({ powers = { COMBO_POINTS = { max = 2 } } })
+assert(GetComboPoints('player', 'target') == 0)
+assert(GetComboPoints('player', 'nameplate1') == 2)
+assert(changes == 0)
+mock.player:update({ powers = { COMBO_POINTS = { current = 2 } } })
+assert(GetComboPoints('player', 'nameplate1') == 0)
+assert(GetComboPoints('player', 'target') == 2)
+assert(changes == 1)
+mock.setPlayer({ class = 'DRUID', powerType = 3, powers = { COMBO_POINTS = { current = 4 } } })
+return GetComboPoints('player', 'target'), GetComboPoints('player', 'nameplate1')
+"#
+        ),
+        ["4", "0"]
+    );
+}
