@@ -612,6 +612,10 @@ The WoW API the VM's code calls, per flavor.
   (none for a character without it). Unverified: the answers for powers
   not shown, `UnitPowerType(unit, 1)` of a unit with several powers (none,
   as recorded for one with one).
+  On WoW Forever, `GetComboPoints(unit, target)` reads the combo power
+  for its owning target and returns zero for other units. An explicit
+  combo amount writes the ownership. Selection and maximum-only updates
+  leave ownership in place.
 - **Races and factions.** A unit's faction (`UnitFactionGroup`) follows
   its race's in the flavor table ([Manifest §9.4.1](manifest.md#941-flavor-table);
   decision T513), whatever its data says; a race of either faction (the
