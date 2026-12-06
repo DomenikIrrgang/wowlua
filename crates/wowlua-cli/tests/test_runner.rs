@@ -6948,3 +6948,54 @@ end
     );
     blizzard_ui_test("tests/header.test.wowlua", &test, "1 passed, 0 failed");
 }
+
+/// Who the enemy targets is secret in a dungeon (decision T671; SuuUI's
+/// `/suu probe identity`, WoW Forever 1.60.1 (71309)): `targettarget`
+/// through the targeted enemy names a party member whose class, GUID and
+/// name are then secret, though `party1` answers them plainly; its colour
+/// still paints.
+#[test]
+fn target_of_an_enemy_is_secret_in_a_dungeon() {
+    let dir = project(
+        r#""camelot": {}"#,
+        &[
+            ("src/main.wowlua", "print(\"loaded\")\n"),
+            (
+                "tests/identity.test.wowlua",
+                r#"import test, expect from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+@test("the enemy's target, a party member")
+local function enemysTarget()
+    local mate = mock.spawnUnit({ name = "Mate", player = true, reaction = "friendly", class = "HUNTER" }) :: any
+    mock.group:add(mate)
+    local mob = mock.spawnUnit({ name = "Mob", level = 14, reaction = "hostile" }) :: any
+    mock.enterInstance("party")
+    mob:target(mate)
+    ;(mock.player :: any):target(mob)
+    local _, token = UnitClass("targettarget")
+    expect(issecretvalue(token)).toBe(true)
+    expect(issecretvalue(UnitGUID("targettarget"))).toBe(true)
+    expect(C_Secrets.ShouldUnitIdentityBeSecret("targettarget")).toBe(true)
+    expect(UnitIsPlayer("targettarget")).toBe(true)
+    expect(UnitReaction("targettarget", "player")).toBe(5)
+    expect(issecretvalue(UnitIsUnit("targettarget", "player"))).toBe(true)
+    expect(UnitIsUnit("targettarget", "party1")).toBeNil()
+    expect(C_Secrets.CanCompareUnitTokens("targettarget", "party1")).toBe(false)
+    local _, plain = UnitClass("party1")
+    expect(plain).toBe("HUNTER")
+    expect(UnitIsUnit("target", "party1")).toBe(false)
+    local color = C_ClassColor.GetClassColor(token) :: any
+    expect(issecretvalue(color.r)).toBe(true)
+    local tex = UIParent:CreateTexture()
+    tex:SetVertexColor(color.r, color.g, color.b)
+    tex:SetAlphaFromBoolean(UnitIsUnit("targettarget", "player"), 1, 0)
+end
+"#,
+            ),
+        ],
+    );
+    let (ok, text) = test(dir.path(), &[]);
+    assert!(ok, "{text}");
+    assert!(text.contains("1 passed, 0 failed"), "{text}");
+}
