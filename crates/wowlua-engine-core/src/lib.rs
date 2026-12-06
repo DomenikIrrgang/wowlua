@@ -1367,6 +1367,15 @@ fn api_function(vm: &mut Vm, c: NativeCall) -> Ret {
     if extras::silent_checked(&f.doc) && !timeline::valid(vm, &c) {
         return Ok(vec![]);
     }
+    let flags = *f.secret_flags.get_or_init(|| units::secret_flags(&f.doc));
+    // Units the client does not compare (`RequiresComparableUnitTokens`):
+    // nothing (decision T671; recorded nil, unverified whether one nil).
+    if units::compares_units(flags)
+        && f.doc.get("RequiresComparableUnitTokens") == Some(&serde_json::Value::Bool(true))
+        && !units::can_compare(vm, &c)
+    {
+        return Ok(vec![]);
+    }
     let Some(behaviour) = behaviour else {
         // Blizzard's code gets empty values; the addon's code an error.
         if protection::blizzard_caller(vm) {
@@ -1378,8 +1387,25 @@ fn api_function(vm: &mut Vm, c: NativeCall) -> Ret {
     };
     // The client's secrecy: results secret as the function's documentation
     // and the restrictions active say; a return marked never secret stays.
-    let flags = *f.secret_flags.get_or_init(|| units::secret_flags(&f.doc));
     let secret = units::secret_results_flagged(vm, flags, &c);
+    // A colour a function makes from a secret it was given has its
+    // channels secret (SuuUI's `/suu probe identity`, WoW Forever 1.60.1
+    // (71309): the colour `C_ClassColor.GetClassColor` gave for a secret
+    // class token had its `r` secret; decision T671). Unverified: other
+    // functions' answers for a secret argument, left as they were.
+    let given_secret = c.args.iter().any(|v| matches!(v, Value::Secret(_)))
+        && f.doc
+            .get("Returns")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|r| {
+                !r.is_empty()
+                    && r.iter().all(|r| {
+                        matches!(
+                            r.get("Type").and_then(serde_json::Value::as_str),
+                            Some("colorRGB" | "colorRGBA")
+                        )
+                    })
+            });
     if engine_mut(vm).fill_ins.contains(f.name) && protection::blizzard_caller(vm) {
         note_default(vm, f.name, &c, 1);
     }
@@ -1387,7 +1413,7 @@ fn api_function(vm: &mut Vm, c: NativeCall) -> Ret {
     // A behaviour may say its answer has nothing to hide (an empty action
     // slot's cooldown, recorded plain in combat).
     let plain = std::mem::take(&mut engine_mut(vm).plain_results);
-    if !secret || plain {
+    if !given_secret && (!secret || plain) {
         return Ok(results);
     }
     let returns = f
@@ -1440,9 +1466,13 @@ fn api_function(vm: &mut Vm, c: NativeCall) -> Ret {
             // A curve's color stays a readable color, its channels secret
             // (`UnitHealthPercent(unit, true, colorCurve)`: ElvUI's oUF
             // health bars call `GetRGB` on it, error-free in the client;
-            // unverified by a probe).
-            if ty == Some("LuaCurveEvaluatedResult")
-                && let Value::Table(t) = v
+            // unverified by a probe); so does a color (`GetClassColor` of a
+            // secret class token: its `r` secret, read by tainted code,
+            // SuuUI's `/suu probe identity`).
+            if matches!(
+                ty,
+                Some("LuaCurveEvaluatedResult" | "colorRGB" | "colorRGBA")
+            ) && let Value::Table(t) = v
             {
                 for name in ["r", "g", "b", "a"] {
                     let k = vm.str(name);

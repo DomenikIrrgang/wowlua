@@ -320,6 +320,39 @@ records the client's by the restrictions active, in
 change with them: every conformance case gives the same result in combat on
 a restricted map as out of it.
 
+Where identities are restricted (a restricted map, an encounter, a
+challenge mode, a PvP match), who a unit is depends on the token that
+names it (decision T671). A unit not the player's or the group's has its
+identity secret (`SecretWhenUnitIdentityRestricted`: its GUID, name and
+class). A compound token reaching its unit through such a unit
+(`targettarget` through an enemy) has its identity secret whoever it
+names, a group member too, while the same member's own token (`party1`)
+answers plainly. Comparisons (`UnitIsUnit`,
+`SecretWhenUnitComparisonRestricted` and `RequiresComparableUnitTokens`)
+follow the tokens too: with such a compound token on either side
+`C_Secrets.ShouldUnitComparisonBeSecret` is true, and
+`C_Secrets.CanCompareUnitTokens` only against `player`; `UnitIsUnit`
+answers a secret boolean against `player` and nothing against any other
+token. The enemy itself (`target`) compares plainly, its identity secret
+or not. What is not about who the unit is stays readable: `UnitIsPlayer`,
+`UnitReaction`, `UnitInParty`, `UnitPlayerControlled`, `UnitIsFriend`,
+`UnitCanAttack`, `UnitAffectingCombat`. Recorded by SuuUI's `/suu probe
+identity` (WoW Forever 1.60.1 71309, a dungeon in and out of combat:
+`targettarget` through the targeted enemy naming party1); unverified: the
+other compounds (`focustarget`, `partyNtargettarget`, `nameplateNtarget`,
+`bossNtarget`, `pettarget`), which follow the same rule, a compound
+through the player's side only (`party1target` naming another member,
+plain here), the open world (no compound restricted here), and the
+tokens other than `party1` and `player` it is compared with.
+
+A documented function answering a colour (`colorRGB`, `colorRGBA`) for a
+secret argument (tainted code may pass one only where the documentation
+says `AllowedWhenTainted`) answers it readable with its channels secret
+(decision T671; recorded: `C_ClassColor.GetClassColor` of a secret class
+token, its `r` secret, which `SetVertexColor`, `SetStatusBarColor` and
+`SetTextColor` take). Unverified: other functions' answers for a secret
+argument, which stay as they were.
+
 A widget's alpha set from a secret (`SetAlpha`, `SetAlphaFromBoolean`) is
 its secret alpha aspect: `GetAlpha` reads back a secret, and keeps doing so
 after a plain alpha is set, whose value still applies (decision T251;
