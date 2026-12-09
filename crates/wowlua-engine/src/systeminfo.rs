@@ -1959,34 +1959,16 @@ fn unit_spell_cast_secret(vm: &mut Vm, c: NativeCall) -> Ret {
     Ok(vec![Value::Bool(secret)])
 }
 
-/// Whether comparing two units is secret: identities restricted (a
-/// restricted map, an encounter, a challenge mode, a PvP match) and one
-/// of them not the player's or the group's (unverified).
-fn comparison_secret(vm: &Vm, c: &NativeCall) -> bool {
-    let u = &engine(vm).units;
-    if !units::active(
-        u,
-        &[
-            units::MAP,
-            units::ENCOUNTER,
-            units::CHALLENGE_MODE,
-            units::PVP_MATCH,
-        ],
-    ) {
-        return false;
-    }
-    let ours = |n: usize| {
-        units::unit_arg(vm, c, n).is_some_and(|id| id == units::PLAYER || u.group.contains(&id))
-    };
-    !(ours(1) && ours(2))
-}
-
+/// `C_Secrets.ShouldUnitComparisonBeSecret(unit1, unit2)`: as
+/// `UnitIsUnit`'s results ([`units::comparison_secret`], decision T671).
 fn unit_comparison_secret(vm: &mut Vm, c: NativeCall) -> Ret {
-    Ok(vec![Value::Bool(comparison_secret(vm, &c))])
+    Ok(vec![Value::Bool(units::comparison_secret(vm, &c))])
 }
 
+/// `C_Secrets.CanCompareUnitTokens(unit1, unit2)`: whether `UnitIsUnit`
+/// answers at all ([`units::can_compare`], decision T671).
 fn can_compare_unit_tokens(vm: &mut Vm, c: NativeCall) -> Ret {
-    Ok(vec![Value::Bool(!comparison_secret(vm, &c))])
+    Ok(vec![Value::Bool(units::can_compare(vm, &c))])
 }
 
 // ---------------------------------------------------------- utilities
