@@ -797,6 +797,95 @@ pub fn ours(u: &Units, id: UnitId) -> bool {
     id == PLAYER || u.group.contains(&id)
 }
 
+/// Whether units' identities are restricted (a restricted map, an
+/// encounter, a challenge mode, a PvP match): the GUIDs, names and classes
+/// of those not the player's side secret.
+pub fn identities_restricted(u: &Units) -> bool {
+    active(u, &[MAP, ENCOUNTER, CHALLENGE_MODE, PVP_MATCH])
+}
+
+/// Whether a compound token (`targettarget`, `focustarget`,
+/// `party1targettarget`) reaches its unit through a unit whose identity is
+/// restricted: the token's identity is then restricted too, whoever it
+/// names, a group member as well (decision T671; SuuUI's `/suu probe
+/// identity`, WoW Forever 1.60.1 (71309), 2026-12-06, a dungeon in and out
+/// of combat: `targettarget` through the targeted enemy, naming party1,
+/// answered its class, GUID and name secret, `ShouldUnitIdentityBeSecret`
+/// true, while `party1` itself answered them plainly). Inferred, not
+/// recorded: the other compounds (`focustarget`, `partyNtargettarget`,
+/// `nameplateNtarget`, `bossNtarget`, `pettarget`, …) by the same rule,
+/// and only where identities are restricted (the open world unrecorded).
+/// A token through the player's side only (`party1target` of a group
+/// member's target) keeps its unit's own answer (unrecorded).
+pub fn reached_through_restricted(u: &Units, token: &str) -> bool {
+    if !identities_restricted(u) {
+        return false;
+    }
+    let t = token.to_ascii_lowercase();
+    let Some((mut unit, mut rest)) = base_token(u, &t) else {
+        return false;
+    };
+    while !rest.is_empty() {
+        let Some(r) = rest.strip_prefix("target") else {
+            return false;
+        };
+        let Some(id) = unit else { return false };
+        if !ours(u, id) {
+            return true;
+        }
+        rest = r;
+        unit = u.list[id.0].target;
+    }
+    false
+}
+
+/// A unit argument written as a string (a token or a GUID), unwrapped.
+fn arg_text(vm: &Vm, c: &NativeCall, n: usize) -> Option<String> {
+    match vm.hidden(c.arg(n)) {
+        Value::Str(s) => Some(String::from_utf8_lossy(vm.str_bytes(s)).into_owned()),
+        _ => None,
+    }
+}
+
+/// Whether comparing two units (`UnitIsUnit`, documented
+/// `SecretWhenUnitComparisonRestricted`) is secret
+/// (`C_Secrets.ShouldUnitComparisonBeSecret`): when either token reaches
+/// its unit through one whose identity is restricted (decision T671;
+/// SuuUI's `/suu probe identity`, 2026-12-06: `targettarget` through the
+/// targeted enemy against `player` and against `party1` true; the enemy
+/// itself as `target`, whose identity is secret, against both false, and
+/// `party1` against `player` false). A GUID is never secret here (the full
+/// probe takes them, in the open world).
+pub fn comparison_secret(vm: &Vm, c: &NativeCall) -> bool {
+    let u = &engine(vm).units;
+    [1, 2]
+        .into_iter()
+        .any(|n| arg_text(vm, c, n).is_some_and(|t| reached_through_restricted(u, &t)))
+}
+
+/// Whether two units may be compared at all
+/// (`C_Secrets.CanCompareUnitTokens`; `UnitIsUnit`, documented
+/// `RequiresComparableUnitTokens`, answers nothing otherwise): a token
+/// reached through a unit whose identity is restricted compares only with
+/// `player` (decision T671; SuuUI's `/suu probe identity`, 2026-12-06:
+/// `targettarget` through the targeted enemy against `player` true, against
+/// `party1` false, and `UnitIsUnit` with `party1` nil either way round;
+/// with `player` a secret boolean). Inferred: every other token (`target`,
+/// `focus`, `raidN`, another compound) as `party1`.
+pub fn can_compare(vm: &Vm, c: &NativeCall) -> bool {
+    let u = &engine(vm).units;
+    let (a, b) = (arg_text(vm, c, 1), arg_text(vm, c, 2));
+    let restricted = |t: &Option<String>| {
+        t.as_deref()
+            .is_some_and(|t| reached_through_restricted(u, t))
+    };
+    let player = |t: &Option<String>| {
+        t.as_deref()
+            .is_some_and(|t| t.eq_ignore_ascii_case("player"))
+    };
+    !((restricted(&a) && !player(&b)) || (restricted(&b) && !player(&a)))
+}
+
 /// Whether a documented function's results are secret for this call, from
 /// its flags and the world (recorded on WoW Forever; see the module).
 pub fn secret_results(vm: &Vm, doc: &serde_json::Value, c: &NativeCall) -> bool {
@@ -804,7 +893,7 @@ pub fn secret_results(vm: &Vm, doc: &serde_json::Value, c: &NativeCall) -> bool 
 }
 
 /// The documentation's flags [`secret_results`] reads.
-const SECRET_FLAGS: [&str; 13] = [
+const SECRET_FLAGS: [&str; 14] = [
     "SecretReturns",
     "SecretWhenUnitAuraRestricted",
     "SecretWhenAurasRestricted",
@@ -818,6 +907,7 @@ const SECRET_FLAGS: [&str; 13] = [
     "SecretWhenUnitIdentityRestricted",
     "SecretWhenUnitNameIdentityRestricted",
     "SecretWhenUnitPowerRestricted",
+    "SecretWhenUnitComparisonRestricted",
 ];
 
 /// Which of [`SECRET_FLAGS`] a function's documentation sets, as bits.
@@ -827,6 +917,15 @@ pub fn secret_flags(doc: &serde_json::Value) -> u32 {
         .enumerate()
         .filter(|(_, k)| doc.get(**k).and_then(serde_json::Value::as_bool) == Some(true))
         .fold(0, |bits, (i, _)| bits | 1 << i)
+}
+
+/// Whether the documentation's flags (`secret_flags`) are a comparison's
+/// of two units (`SecretWhenUnitComparisonRestricted`: `UnitIsUnit`).
+pub fn compares_units(flags: u32) -> bool {
+    SECRET_FLAGS
+        .iter()
+        .position(|f| *f == "SecretWhenUnitComparisonRestricted")
+        .is_some_and(|i| flags & 1 << i != 0)
 }
 
 /// [`secret_results`] by the documentation's flags (`secret_flags`).
@@ -846,10 +945,15 @@ pub fn secret_results_flagged(vm: &Vm, flags: u32, c: &NativeCall) -> bool {
         return true;
     }
     // The unit the call is about: its first unit token argument.
-    let unit = match c.arg(1) {
-        Value::Str(s) => resolve(u, &String::from_utf8_lossy(vm.str_bytes(s))),
+    let token = match c.arg(1) {
+        Value::Str(s) => Some(String::from_utf8_lossy(vm.str_bytes(s)).into_owned()),
         _ => None,
     };
+    let unit = token.as_deref().and_then(|t| resolve(u, t));
+    // A comparison (`UnitIsUnit`) by both its tokens (decision T671).
+    if flag("SecretWhenUnitComparisonRestricted") && comparison_secret(vm, c) {
+        return true;
+    }
     let restricted = auras_secret(u);
     if (flag("SecretWhenUnitAuraRestricted")
         || flag("SecretWhenAurasRestricted")
@@ -882,9 +986,14 @@ pub fn secret_results_flagged(vm: &Vm, flags: u32, c: &NativeCall) -> bool {
     if flag("SecretWhenUnitSpellCastRestricted") && id != PLAYER {
         return true;
     }
+    // Another's identity, or anyone's as a token reaching them through
+    // another (`targettarget` through an enemy: decision T671).
     if (flag("SecretWhenUnitIdentityRestricted") || flag("SecretWhenUnitNameIdentityRestricted"))
-        && active(u, &[MAP, ENCOUNTER, CHALLENGE_MODE, PVP_MATCH])
-        && !ours(u, id)
+        && identities_restricted(u)
+        && (!ours(u, id)
+            || token
+                .as_deref()
+                .is_some_and(|t| reached_through_restricted(u, t)))
     {
         return true;
     }
@@ -3628,10 +3737,7 @@ impl Kill {
 /// Whether units' identities are restricted (an instance, an encounter, a
 /// match): their GUIDs secret, documented `SecretWhenUnitIdentityRestricted`.
 fn identity_restricted(vm: &Vm) -> bool {
-    active(
-        &engine(vm).units,
-        &[MAP, ENCOUNTER, CHALLENGE_MODE, PVP_MATCH],
-    )
+    identities_restricted(&engine(vm).units)
 }
 
 /// A unit's GUID as events give it: secret where identities are
