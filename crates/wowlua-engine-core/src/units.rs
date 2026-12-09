@@ -303,6 +303,9 @@ pub struct Units {
     pub echoing: Option<Option<UnitId>>,
     pub list: Vec<Unit>,
     pub target: Option<UnitId>,
+    /// Legacy combo-point owner by source unit, independent of target tokens
+    /// and pooled nameplate frames.
+    pub combo_targets: std::collections::HashMap<UnitId, UnitId>,
     /// The target before the last change (`TargetLastTarget`), and the
     /// last hostile and friendly ones (`TargetLastEnemy`, `TargetLastFriend`).
     pub last_target: Option<UnitId>,
@@ -2168,6 +2171,7 @@ pub fn set_player(vm: &mut Vm, c: NativeCall) -> Ret {
     unit.in_combat = old.in_combat;
     unit.distance = Some(0.0);
     engine_mut(vm).units.list[PLAYER.0] = unit;
+    bind_combo_target(vm, PLAYER, events);
     if events {
         tell_player_changes(vm, &before);
         if engine(vm).units.list[PLAYER.0].power_type != before.power_type {
@@ -3377,6 +3381,14 @@ fn control_update(vm: &mut Vm, c: NativeCall) -> Ret {
         u.tapped = new.tapped;
     }
 
+    if powers_given
+        .powers
+        .iter()
+        .any(|(kind, current, _)| *kind == 4.0 && current.is_some())
+        || (shown == 4.0 && powers_given.current.is_some())
+    {
+        bind_combo_target(vm, me, true);
+    }
     if me == PLAYER {
         tell_player_changes(vm, &before);
     } else {
@@ -3890,6 +3902,9 @@ fn control_set_power(vm: &mut Vm, c: NativeCall) -> Ret {
     if let Some(p) = engine_mut(vm).units.list[me.0].power_of_mut(kind) {
         p.current = n.clamp(0.0, p.max.max(0.0));
     }
+    if kind == 4.0 {
+        bind_combo_target(vm, me, true);
+    }
     let token = vm.str(power_token(kind).unwrap_or("MANA"));
     fire_unit(vm, "UNIT_POWER_FREQUENT", me, &[token]);
     if me == PLAYER {
@@ -3898,12 +3913,41 @@ fn control_set_power(vm: &mut Vm, c: NativeCall) -> Ret {
     Ok(vec![])
 }
 
+/// A combo-power write assigns points to the source's current target.
+/// Selection changes alone keep the owner. Ordering relative to power events
+/// is unverified; notify even when only the owner changes.
+fn bind_combo_target(vm: &mut Vm, source: UnitId, notify: bool) {
+    if engine(vm).flavor != "camelot" {
+        return;
+    }
+    let u = &engine(vm).units.list[source.0];
+    let target = u.power_of(4.0).filter(|p| p.current > 0.0).and(u.target);
+    let old = engine(vm).units.combo_targets.get(&source).copied();
+    if target == old {
+        return;
+    }
+    match target {
+        Some(target) => {
+            engine_mut(vm).units.combo_targets.insert(source, target);
+        }
+        None => {
+            engine_mut(vm).units.combo_targets.remove(&source);
+        }
+    }
+    if notify && source == PLAYER {
+        fire(vm, "COMBO_TARGET_CHANGED", &[]);
+    }
+}
+
 /// The unit's power of type `kind` now `n`, within its maximum:
 /// `UNIT_POWER_UPDATE(unit, token)`; with `usable`, the player's actions'
 /// usability follows.
 fn set_power_of(vm: &mut Vm, id: UnitId, kind: f64, n: f64, usable: bool) {
     if let Some(p) = engine_mut(vm).units.list[id.0].power_of_mut(kind) {
         p.current = n.clamp(0.0, p.max.max(0.0));
+    }
+    if kind == 4.0 {
+        bind_combo_target(vm, id, true);
     }
     let token = vm.str(power_token(kind).unwrap_or("MANA"));
     fire_unit(vm, "UNIT_POWER_UPDATE", id, &[token]);
