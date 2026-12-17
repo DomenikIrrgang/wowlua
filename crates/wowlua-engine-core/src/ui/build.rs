@@ -283,6 +283,7 @@ pub fn build(
     let id = widgets::widget_of(vm, frame)?;
     if existing.is_none() {
         unforbid_file_widget(vm, id, parent);
+        made_at(vm, cx, el, id);
     }
     engine_mut(vm).world.widgets[id.0].frame = true;
     crate::widgets::reorder(crate::engine_mut(vm));
@@ -1156,6 +1157,17 @@ fn apply_child(vm: &mut Vm, cx: &Context, frame: Value, id: WidgetId, child: &Rc
     }
 }
 
+/// A widget an XML file made, made at its element (decision T484's
+/// "created at"): no Lua line made it, and without a place it would pass for
+/// the client's own (`frame_tree`'s `blizzard`).
+fn made_at(vm: &mut Vm, cx: &Context, el: &Element, id: WidgetId) {
+    let w = &mut engine_mut(vm).world.widgets[id.0];
+    if w.created.is_none() {
+        let chunk: std::rc::Rc<[u8]> = format!("@{}", cx.file).into_bytes().into();
+        w.created = Some((chunk, el.line as u32));
+    }
+}
+
 /// Builds an element under a tag of its own (`<NormalTexture>`) as a
 /// region of `class`.
 fn build_as(
@@ -1169,6 +1181,7 @@ fn build_as(
     let region = widgets::create(vm, class, name, parent);
     let id = widgets::widget_of(vm, region)?;
     unforbid_file_widget(vm, id, parent);
+    made_at(vm, cx, el, id);
     apply(vm, cx, region, id, el);
     fill_parent_if_unplaced(vm, cx, el, region, id);
     Some(region)
