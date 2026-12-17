@@ -191,8 +191,9 @@ pub struct BenchArgs {
 
 #[derive(Args, Debug, Clone)]
 pub struct ScreenshotArgs {
-    /// The test file to run
-    pub file: PathBuf,
+    /// The test file to run; without one, the addon as it is a second
+    /// after logging in
+    pub file: Option<PathBuf>,
     /// Only the tests whose name contains this
     #[arg(long)]
     pub test: Option<String>,
@@ -880,7 +881,13 @@ fn run() -> ExitCode {
         eprintln!("note: please report this at https://github.com/DomenikIrrgang/wowlua/issues");
         std::process::exit(101);
     }));
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    // The commands that only look at an addon take a plain one (a TOC, no
+    // `wowlua.json`) as `wowlua mcp` does: in memory, nothing written in it.
+    cli.global.adopt = matches!(
+        cli.command,
+        Command::Screenshot(_) | Command::Check { .. } | Command::Test(_) | Command::Debug { .. }
+    );
     if cli.global.verbose {
         wowlua_pkg::verbose::enable();
     }
