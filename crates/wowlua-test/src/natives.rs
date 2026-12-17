@@ -70,6 +70,21 @@ pub fn print_sink(bytes: &[u8]) {
     tee(Output::Printed(String::from_utf8_lossy(bytes).into_owned()));
 }
 
+/// An error the client reports while it loads an addon (a file that does
+/// not parse, a script that fails): told as the error handler tells one,
+/// and the loading goes on.
+pub fn load_error(message: String) {
+    tee(Output::Error {
+        message: message.clone(),
+        stack: String::new(),
+    });
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.errors.push(message);
+        s.stacks.push(String::new());
+    });
+}
+
 pub fn take_printed() -> String {
     STATE.with(|s| {
         String::from_utf8_lossy(&std::mem::take(&mut s.borrow_mut().printed)).into_owned()
