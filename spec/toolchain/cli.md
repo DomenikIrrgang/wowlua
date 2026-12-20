@@ -445,8 +445,9 @@ the templates check clean in every mode. `--world-profile` (`addon` and
 Warrior named Player at the level cap of the package's first flavor (60
 for `camelot` and `vanilla`, 70 `tbc`, 90 `mists`;
 `standard`, whose cap moves with every expansion, gets the client's
-default level), and sets `test.profile` to it, so every test starts there
-(decision T476).
+default level), with the last name Lastname for `camelot`, as every WoW
+Forever character has one (decision T672), and sets `test.profile` to it,
+so every test starts there (decision T476).
 
 ## 12.10 Continuous integration
 
