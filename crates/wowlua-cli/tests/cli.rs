@@ -7021,8 +7021,6 @@ fn new_package_with_check_mode_world_profile_and_no_git() {
     )
     .unwrap();
     assert_eq!(profile["character"]["level"], 60, "{profile}");
-    // A WoW Forever character has a last name (`UnitName` gives it).
-    assert_eq!(profile["character"]["lastName"], "Lastname", "{profile}");
     assert!(!project.join(".git").exists());
 
     let check = wowlua(&project)
@@ -7047,7 +7045,6 @@ fn new_package_with_check_mode_world_profile_and_no_git() {
     let profile =
         fs::read_to_string(dir.path().join("retail-addon/tests/profiles/default.json")).unwrap();
     assert!(!profile.contains("level"), "{profile}");
-    assert!(!profile.contains("lastName"), "{profile}");
     let manifest = fs::read_to_string(dir.path().join("retail-addon/wowlua.json")).unwrap();
     assert!(
         !manifest.contains("\"check\""),

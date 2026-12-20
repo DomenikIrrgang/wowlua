@@ -196,6 +196,25 @@ return tostring(RegionalUniqueNamesEnabled()), name .. ' ' .. surname,
     );
 }
 
+/// The player always has a last name on WoW Forever (decision T672): data
+/// for `mock.setPlayer` (a world profile's character) without one gives
+/// "Lastname", and `setName` without one keeps the player's.
+#[test]
+fn the_player_keeps_a_last_name_when_none_is_given() {
+    let mut vm = vm();
+    let r = run(
+        &mut vm,
+        "mock.setPlayer({ name = 'Ann', class = 'MAGE' })
+local a = table.concat({ UnitName('player') }, ' ')
+mock.setPlayer({ name = 'Ann', lastName = 'Smith', class = 'MAGE' })
+local b = table.concat({ UnitName('player') }, ' ')
+mock.player:setName('Tamsin')
+local c = table.concat({ UnitName('player') }, ' ')
+return a, b, c",
+    );
+    assert_eq!(r, ["Ann Lastname", "Ann Smith", "Tamsin Smith"]);
+}
+
 #[test]
 fn forever_characters_are_whispered_by_first_and_last_name() {
     let mut vm = vm();

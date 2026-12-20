@@ -495,9 +495,8 @@ pub fn install(vm: &mut Vm) {
         display: None,
         name: "Player".into(),
         realm: None,
-        // WoW Forever's characters have a last name (`RegionalUniqueNamesEnabled()`
-        // true): the recorded character's, the ingest's placeholder.
-        last_name: Some("Lastname".into()),
+        // WoW Forever's characters have a last name (decision T672).
+        last_name: forever_last_name(vm),
         level: 60.0,
         class: "WARRIOR".into(),
         class_name: "Warrior".into(),
@@ -2145,9 +2144,17 @@ pub fn spawn(vm: &mut Vm, c: NativeCall) -> Ret {
     Ok(vec![handle(vm, id)])
 }
 
+/// The last name a WoW Forever player has when its data gives none: every
+/// character there has one (`RegionalUniqueNamesEnabled()` true; decision
+/// T672), the recorded character's (the ingest's placeholder).
+fn forever_last_name(vm: &Vm) -> Option<String> {
+    (engine(vm).flavor == "camelot").then(|| "Lastname".to_string())
+}
+
 /// `mock.setPlayer({ name, realm, lastName, level, class, race, sex,
 /// health, maxHealth, power, maxPower, powerType, powers, guid })`: the
-/// player's data (a world profile's character), firing no events.
+/// player's data (a world profile's character), firing no events. On WoW
+/// Forever a player given no `lastName` has "Lastname".
 pub fn set_player(vm: &mut Vm, c: NativeCall) -> Ret {
     let Value::Table(t) = c.arg(1) else {
         return Err(vm.error("mock.setPlayer: a table of the player's data expected"));
@@ -2164,6 +2171,9 @@ pub fn set_player(vm: &mut Vm, c: NativeCall) -> Ret {
         Ok(unit) => unit,
         Err(e) => return Err(vm.error(&format!("mock.setPlayer: {e}"))),
     };
+    if unit.last_name.is_none() {
+        unit.last_name = forever_last_name(vm);
+    }
     let old = &engine(vm).units.list[PLAYER.0];
     let before = Before::of(old);
     unit.target = old.target;
@@ -3150,9 +3160,10 @@ fn number_field(v: Value) -> Option<f64> {
 }
 
 /// `unit:setName(name [, lastName [, { quiet }]])`: a WoW Forever
-/// character's first and last name; a change tells `UNIT_NAME_UPDATE` for
-/// each of the unit's tokens, as the client does (`quiet`: the unit had
-/// this name all along, nothing told).
+/// character's first and last name (the player's last name kept when none
+/// is given: it always has one there, decision T672); a change tells
+/// `UNIT_NAME_UPDATE` for each of the unit's tokens, as the client does
+/// (`quiet`: the unit had this name all along, nothing told).
 fn control_set_name(vm: &mut Vm, c: NativeCall) -> Ret {
     let me = this(vm, &c)?;
     let name = vm.check_str(&c, 2)?;
@@ -3166,6 +3177,12 @@ fn control_set_name(vm: &mut Vm, c: NativeCall) -> Ret {
             vm.heap.table(t).get(k).truthy()
         }
         _ => false,
+    };
+    let last = match last {
+        None if me == PLAYER && forever_last_name(vm).is_some() => {
+            engine(vm).units.list[PLAYER.0].last_name.clone()
+        }
+        last => last,
     };
     let u = &mut engine_mut(vm).units.list[me.0];
     let changed = u.name != name || u.last_name != last;

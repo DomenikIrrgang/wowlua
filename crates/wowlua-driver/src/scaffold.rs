@@ -285,11 +285,8 @@ pub fn new_package(request: &NewRequest) -> Result<Vec<PathBuf>, Diagnostic> {
 /// The starter world profile of `--world-profile`: a Human Warrior at the
 /// level cap of the package's first flavor. The current game's cap moves
 /// with every expansion, so `standard` takes the client's default level.
-/// On `camelot` the character has a last name, as every WoW Forever
-/// character does (`RegionalUniqueNamesEnabled()` true).
 fn default_world_profile(flavor: Option<&str>) -> String {
-    let flavor = flavor.unwrap_or("standard");
-    let level = match flavor {
+    let level = match flavor.unwrap_or("standard") {
         "camelot" | "vanilla" => Some(60),
         "tbc" => Some(70),
         "mists" => Some(90),
@@ -297,9 +294,6 @@ fn default_world_profile(flavor: Option<&str>) -> String {
     };
     let mut character = Map::new();
     character.insert("name".into(), "Player".into());
-    if flavor == "camelot" {
-        character.insert("lastName".into(), "Lastname".into());
-    }
     character.insert("class".into(), "WARRIOR".into());
     character.insert("race".into(), "Human".into());
     if let Some(level) = level {
