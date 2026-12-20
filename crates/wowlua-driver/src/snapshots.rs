@@ -98,9 +98,9 @@ pub fn from_saved(v: Value) -> Value {
     }
 }
 
-/// A snapshot's data as a world profile's JSON: the character's name and
-/// realm and other players' names scrubbed (`Player`, `Realm`,
-/// `Player2`…), the chat channels as `mock.setChannels` takes them, CVars
+/// A snapshot's data as a world profile's JSON: the character's name,
+/// last name and realm and other players' names scrubbed (`Player`,
+/// `Lastname`, `Realm`, `Player2`…), the chat channels as `mock.setChannels` takes them, CVars
 /// that may name the account or the character left out, the refused parts'
 /// errors dropped; with the names it scrubbed (for other text recorded
 /// with it).
@@ -110,12 +110,20 @@ pub fn profile_text(snapshot: &Value) -> Result<(String, Vec<String>), String> {
         .as_object_mut()
         .ok_or_else(|| "the snapshot is no table".to_string())?;
     let mut secrets: Vec<String> = Vec::new();
+    // A WoW Forever character's last name (decision T672), scrubbed as
+    // `Lastname`; not among the names returned, which callers scrub as
+    // `Player`.
+    let mut last_name: Option<String> = None;
     if let Some(c) = obj.get_mut("character").and_then(|c| c.as_object_mut()) {
         for (key, scrubbed) in [("name", "Player"), ("realm", "Realm")] {
             if let Some(v) = c.get(key).and_then(|v| v.as_str()) {
                 secrets.push(v.to_string());
             }
             c.insert(key.into(), scrubbed.into());
+        }
+        if let Some(v) = c.get("lastName").and_then(|v| v.as_str()) {
+            last_name = Some(v.to_string());
+            c.insert("lastName".into(), "Lastname".into());
         }
     }
     if let Some(units) = obj.get_mut("units").and_then(|u| u.as_array_mut()) {
@@ -139,6 +147,7 @@ pub fn profile_text(snapshot: &Value) -> Result<(String, Vec<String>), String> {
                 && !v.as_str().is_some_and(|s| {
                     secrets
                         .iter()
+                        .chain(&last_name)
                         .any(|x| !x.is_empty() && s.contains(x.as_str()))
                 })
         });
@@ -146,6 +155,10 @@ pub fn profile_text(snapshot: &Value) -> Result<(String, Vec<String>), String> {
     obj.remove("errors");
     let text = serde_json::to_string_pretty(&profile).map_err(|e| e.to_string())?;
     // Anything else naming the character (an item link would not).
+    let text = last_name
+        .iter()
+        .filter(|s| s.len() > 2)
+        .fold(text, |t, s| t.replace(s.as_str(), "Lastname"));
     let text = secrets
         .iter()
         .filter(|s| s.len() > 2)
@@ -255,6 +268,7 @@ WowluaDevDB_Probe = {
 		["profile"] = {
 			["character"] = {
 				["name"] = "Suuna",
+				["lastName"] = "Windrider",
 				["realm"] = "Golemagg",
 				["class"] = "SHAMAN",
 				["level"] = 60,
@@ -276,6 +290,7 @@ WowluaDevDB_Probe = {
 				["nameplateShowEnemies"] = "1",
 				["lastCharacterIndex"] = "3",
 				["chatName"] = "Suuna",
+				["lastWhisperTarget"] = "Windrider",
 			},
 			["auras"] = {
 			},
@@ -318,8 +333,10 @@ WowluaDevDB_Probe = {
         let (text, secrets) = profile_text(&found().profile).unwrap();
         assert_eq!(secrets, ["Suuna", "Golemagg", "Thrall"]);
         assert!(!text.contains("Suuna") && !text.contains("Golemagg") && !text.contains("Thrall"));
+        assert!(!text.contains("Windrider"), "{text}");
         let v: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(v["character"]["name"], "Player");
+        assert_eq!(v["character"]["lastName"], "Lastname");
         assert_eq!(v["units"][1]["name"], "Player3");
         // CVars that name the character or the account are left out.
         let cvars = v["cvars"].as_object().unwrap();

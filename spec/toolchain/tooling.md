@@ -407,8 +407,8 @@ itself).
 `/wl snapshot` records the character's world in the client with a dev
 build ([Debugging §7.7.10](../language/07-debugging.md#7710-snapshot), then
 `/reload`), and `wowlua profile snapshot <name>` writes it as
-`tests/profiles/<name>.json` with the character's name and realm, other
-players' names and identifying CVars scrubbed (decision T498; StdTest's
+`tests/profiles/<name>.json` with the character's name, last name and realm,
+other players' names and identifying CVars scrubbed (decision T498, T672; StdTest's
 `/stdtest snapshot` and `cargo xtask profile` take the same snapshot). `character` is
 `mock.setPlayer`'s data; `items` and `spells` are
 `defineItem` and `defineSpell` data, over what the client's tables answer
