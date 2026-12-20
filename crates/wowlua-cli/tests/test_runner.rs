@@ -1269,6 +1269,41 @@ end
     assert!(out.contains("2 passed, 0 failed"), "{out}");
 }
 
+/// A test's character has a last name on WoW Forever, as every character
+/// there does (`RegionalUniqueNamesEnabled()` true; decision T672): the
+/// fresh character a test without a profile starts as, and the built-in
+/// profile over it (issue #325: Syndicator joins the two while it loads).
+#[test]
+fn the_fresh_character_has_a_last_name() {
+    let names = |profile: &str| {
+        format!(
+            r#"import test, expect, config from "wowlua:test"
+{profile}
+
+@test("the player's first and last name")
+local function names()
+    expect(RegionalUniqueNamesEnabled()).toBe(true)
+    expect(select(2, UnitName("player"))).toBe("Lastname")
+    expect(UnitPVPName("player")).toBe("Player Lastname")
+end
+"#
+        )
+    };
+    let fresh = names("");
+    let northshire = names(r#"config({ profile = "northshire" })"#);
+    let dir = project(
+        r#""camelot": {}"#,
+        &[
+            ("src/main.wowlua", "\n"),
+            ("tests/fresh.test.wowlua", &fresh),
+            ("tests/northshire.test.wowlua", &northshire),
+        ],
+    );
+    let (ok, out) = test(dir.path(), &[]);
+    assert!(ok, "{out}");
+    assert!(out.contains("2 passed, 0 failed"), "{out}");
+}
+
 /// World profiles (decision T213): the character, gear, bags, money,
 /// place, the units around, CVars, bindings and saved variables, loaded
 /// before the addon; changes fire the client's events.

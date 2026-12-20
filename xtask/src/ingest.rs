@@ -26,7 +26,9 @@
 //!   `…/forever-camelot-group-raid.lua`;
 //! - the default character (a fresh level 1 Human Warrior's `/stdtest
 //!   snapshot`): `cargo xtask profile <its StdTest.lua>
-//!   crates/wowlua-engine/data/camelot-default-character.json`;
+//!   crates/wowlua-engine/data/camelot-default-character.json`, then its
+//!   character's `"lastName": "Lastname"`, which the snapshot lacks
+//!   (decision T672);
 //! - `/stdtest snapshot`: the character's world as a test profile,
 //!   `…/forever-camelot-character.json`;
 //! - the CVar flags: `crates/wowlua-engine/data/camelot-cvar-flags.txt`;
