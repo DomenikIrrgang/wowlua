@@ -495,7 +495,9 @@ pub fn install(vm: &mut Vm) {
         display: None,
         name: "Player".into(),
         realm: None,
-        last_name: None,
+        // WoW Forever's characters have a last name (`RegionalUniqueNamesEnabled()`
+        // true): the recorded character's, the ingest's placeholder.
+        last_name: Some("Lastname".into()),
         level: 60.0,
         class: "WARRIOR".into(),
         class_name: "Warrior".into(),
