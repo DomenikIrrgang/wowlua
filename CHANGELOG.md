@@ -4,6 +4,11 @@ All notable changes to wowlua. Each minor version closes a milestone of the [roa
 
 ## Unreleased
 
+### New
+
+- **Plain addons as they are**: `wowlua mcp`, `wowlua debug`, `wowlua check`, `wowlua test` and `wowlua screenshot` in an addon folder without `wowlua.json` load its own files from where they are, as the game does: errors and `debugstack` name `Interface/AddOns/<AddOn>/Core.lua`, `GetAddOnMetadata` answers the TOC's version, and nothing is written in the folder. Edit a file and `/reload` to see it. A file that doesn't load is reported and the next files load on, as in the game.
+- `wowlua screenshot` without a test file shoots your addon a second after logging in.
+
 ### Fixed
 
 - Tests (WoW Forever): in a dungeon, raid, encounter or PvP match, who an enemy targets is secret, as in the game. A token reached through a unit outside your group (`targettarget` through the enemy you target, `focustarget`, `party1targettarget`) answers `UnitClass`, `UnitClassBase`, `UnitGUID` and `UnitName` with secrets and `C_Secrets.ShouldUnitIdentityBeSecret` true even when it names your party member, whose own `party1` stays readable. `UnitIsUnit` with such a token is a secret boolean against `"player"` and answers nothing (nil) against any other token, as `C_Secrets.CanCompareUnitTokens` says; `UnitIsUnit("target", "player")` of the enemy itself is a plain boolean again. `UnitIsPlayer`, `UnitReaction`, `UnitInParty` and `UnitIsFriend` stay readable. A target-of-target frame that read the class to colour itself got a plain class in tests and a secret one in the game: paint with the secret instead (`C_ClassColor.GetClassColor(token)` gives a colour with secret channels that `SetVertexColor`, `SetStatusBarColor` and `SetTextColor` take, and `SetAlphaFromBoolean` takes the secret `UnitIsUnit`).
