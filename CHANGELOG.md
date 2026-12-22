@@ -6,7 +6,7 @@ All notable changes to wowlua. Each minor version closes a milestone of the [roa
 
 ### Changed
 
-- `wowlua test` is several times faster for an addon with many test files and `test.blizzard-ui` (SuuUI's 509 files: 1:33 instead of 10:30 with 8 jobs). Blizzard's UI and your addon load, and the player logs in, once per job, and each test file starts from a copy of that client instead of doing it all again. Each file still starts fresh and sees nothing of the files before it. Files whose `config` names another profile, platform or screen than most load their own client, as before.
+- `wowlua test` is over three times as fast for an addon with many test files and `test.blizzard-ui` (SuuUI's 509 files: 1:47 instead of 6:27 with 8 jobs). Blizzard's UI and your addon load, and the player logs in, once per job, and each test file starts from a copy of that client instead of doing it all again. Each file still starts fresh and sees nothing of the files before it. Files whose `config` names another profile, platform or screen than most load their own client, as before.
 - **Test files load after the login** (breaking): a test file's top-level code now runs with the player already in the world; before, it ran just before the login. If a file prepares something your addon must find while it logs in (saved variables, an `@onLogin` or `PLAYER_LOGIN` handler of its own), give it `config({ lifecycle = "manual" })` and call `mock.login()` when it is ready, or move what every file needs to `tests/mocks/`. `lifecycle` is read before anything loads, so write it as a literal.
 
 ### Fixed
