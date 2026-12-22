@@ -60,7 +60,7 @@ pub struct Gone {
 /// flash, missile and impact played within.
 const GONE_KEPT: f64 = 10.0;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Casting {
     pub casts: HashMap<UnitId, Cast>,
     pub next: u64,

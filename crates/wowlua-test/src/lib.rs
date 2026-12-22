@@ -13,6 +13,7 @@ pub mod coverage;
 /// Blizzard's UI code read from the WoW installation (decision T553).
 #[cfg(feature = "native")]
 pub mod installed;
+mod kept;
 mod natives;
 pub mod perf;
 pub mod profile;
@@ -176,19 +177,21 @@ pub fn run_with(
         .filter(|t| is_scenario(suite, t) == suite.perf)
         .filter(|t| selectable(suite, t, filters))
         .collect();
+    let shared = kept::Shared::of(suite, &files);
     let next = std::sync::atomic::AtomicUsize::new(0);
     let results = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for _ in 0..jobs.clamp(1, files.len().max(1)) {
             let builder = std::thread::Builder::new().stack_size(64 << 20);
             let _ = builder.spawn_scoped(scope, || {
+                let mut kept = kept::Kept::new(&shared);
                 loop {
                     if stop.load(std::sync::atomic::Ordering::Relaxed) {
                         break;
                     }
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let Some(file) = files.get(i) else { break };
-                    let result = run_file(suite, file, filters);
+                    let result = run_file_with(suite, file, filters, Some(&mut kept));
                     on_file(&result);
                     if let Ok(mut r) = results.lock() {
                         r.push((i, result));
@@ -436,6 +439,16 @@ fn closure<'a>(build: &'a BuildOutput, path: &'a str, out: &mut Vec<&'a str>) {
 /// Runs one test file (its tests whose names contain any of `filters`)
 /// on this thread.
 pub fn run_file(suite: &Suite, file: &TestFile, filters: &[String]) -> FileResult {
+    run_file_with(suite, file, filters, None)
+}
+
+/// [`run_file`], starting from the client `kept` holds when it can.
+fn run_file_with(
+    suite: &Suite,
+    file: &TestFile,
+    filters: &[String],
+    kept: Option<&mut kept::Kept>,
+) -> FileResult {
     let started = wowlua_host::Stopwatch::start();
     let rel = file.rel.clone();
     let mut result = FileResult {
@@ -457,7 +470,7 @@ pub fn run_file(suite: &Suite, file: &TestFile, filters: &[String]) -> FileResul
     );
     natives::reset();
     perf::reset();
-    match load(suite, file, None) {
+    match load(suite, file, None, kept) {
         Ok(mut state) => {
             run_tests(suite, file, &mut state, filters, &mut result);
             if let Some(f) = &suite.after_file {
@@ -559,8 +572,13 @@ struct Reload {
 /// handler heard it.
 const DROPPED_FAILURE: &str = "an error was dropped without a report (as the client drops it)";
 
-fn load(suite: &Suite, file: &TestFile, reload: Option<&Reload>) -> Result<Loaded, String> {
-    let (vm, tests, saved) = load_vm(suite, Some(file), reload, false)?;
+fn load(
+    suite: &Suite,
+    file: &TestFile,
+    reload: Option<&Reload>,
+    kept: Option<&mut kept::Kept>,
+) -> Result<Loaded, String> {
+    let (vm, tests, saved) = load_vm(suite, Some(file), reload, false, kept)?;
     Ok(Loaded {
         vm,
         tests: tests.ok_or("the test file does not import `wowlua:test`")?,
@@ -573,7 +591,7 @@ fn load(suite: &Suite, file: &TestFile, reload: Option<&Reload>) -> Result<Loade
 /// player logged in (a debug session of the addon, spec debugger §18.3).
 pub fn open_addon(suite: &Suite) -> Result<Vm, String> {
     natives::reset();
-    load_vm(suite, None, None, true)
+    load_vm(suite, None, None, true, None)
         .map(|(vm, _, _)| vm)
         .map_err(|e| to_sources(suite, &e))
 }
@@ -590,7 +608,8 @@ impl AddonSession {
     /// The addon loaded as the client loads it, the player logged in.
     pub fn open(suite: &Suite) -> Result<AddonSession, String> {
         natives::reset();
-        let (vm, _, saved) = load_vm(suite, None, None, true).map_err(|e| to_sources(suite, &e))?;
+        let (vm, _, saved) =
+            load_vm(suite, None, None, true, None).map_err(|e| to_sources(suite, &e))?;
         Ok(AddonSession {
             vm,
             saved,
@@ -616,7 +635,7 @@ impl AddonSession {
         };
         natives::keep_saved(saved);
         let (vm, _, names) =
-            load_vm(suite, None, Some(&reload), true).map_err(|e| to_sources(suite, &e))?;
+            load_vm(suite, None, Some(&reload), true, None).map_err(|e| to_sources(suite, &e))?;
         self.vm = vm;
         self.saved = names;
         self.reloads += 1;
@@ -729,17 +748,103 @@ fn profile_screen(suite: &Suite, source: &[u8]) -> Result<Option<wowlua_engine::
     }
 }
 
+/// What a test file's own `config` decides of the client its addon loads
+/// in, before the file itself loads: files that agree on it start from the
+/// same client.
+#[derive(Clone, Debug, PartialEq)]
+struct Setting {
+    platform: wowlua_engine::Platform,
+    screen: wowlua_engine::Screen,
+    /// The world profile the file names (else the suite's applies).
+    profile: Option<String>,
+    /// The file logs in itself (`config({ lifecycle = "manual" })`).
+    manual: bool,
+}
+
+impl Setting {
+    /// By a test file's source (empty: the addon alone).
+    fn of(suite: &Suite, source: &[u8]) -> Result<Setting, String> {
+        // The machine the client runs on (decision T236): the file's
+        // `config({ platform = … })`, else the manifest's `test.platform`.
+        let platform = match profile::config_text(source, "platform") {
+            Some(name) => wowlua_engine::Platform::parse(&name).ok_or_else(|| {
+                format!("config: platform \"{name}\" is not one of \"mac\", \"windows\"")
+            })?,
+            None => suite.platform,
+        };
+        // The screen it draws on (decision T237): the file's `config({ screen
+        // = { width, height, dpiScale, uiScale } })`, else the world profile's
+        // (T482), else the manifest's.
+        let screen = match profile::config_numbers(source, "screen") {
+            Some(fields) => {
+                let get = |k: &str| fields.iter().find(|(n, _)| n == k).map(|(_, v)| *v);
+                let (Some(width), Some(height)) = (get("width"), get("height")) else {
+                    return Err("config: screen needs a width and a height".into());
+                };
+                wowlua_engine::Screen {
+                    width,
+                    height,
+                    dpi_scale: get("dpiScale").unwrap_or(1.0),
+                    ui_scale: get("uiScale"),
+                }
+            }
+            None => profile_screen(suite, source)?.unwrap_or(suite.screen),
+        };
+        Ok(Setting {
+            platform,
+            screen,
+            profile: profile::named_in(source),
+            manual: profile::config_text(source, "lifecycle").as_deref() == Some("manual"),
+        })
+    }
+}
+
+/// A client with the addon loaded and the player logged in (see
+/// [`Setting`]), ready for a test file.
+struct AddonLoaded {
+    vm: Vm,
+    /// The addon table, and the runtime's in it.
+    table: Value,
+    wl: TableRef,
+    /// The variables the TOC saves.
+    saved: Vec<String>,
+    /// The build's files that have run.
+    loaded: HashSet<String>,
+}
+
 /// A VM loaded for `file` (or the addon alone), with `wowlua:test`'s
 /// registry when a test file loaded, and the variables the TOC saves.
-/// `session`: a debug session of the addon. For a plain addon (one
-/// [`runs::unbuilt`]) an error loading the addons is then reported and the
-/// rest loads, as in the client; otherwise it fails the load.
+/// `session`: a debug session of the addon (see [`load_addon`]).
 fn load_vm(
     suite: &Suite,
     file: Option<&TestFile>,
     reload: Option<&Reload>,
     session: bool,
+    kept: Option<&mut kept::Kept>,
 ) -> Result<(Vm, Option<TableRef>, Vec<String>), String> {
+    let source = file
+        .and_then(|f| wowlua_host::read(suite.root.join(&f.rel)).ok())
+        .unwrap_or_default();
+    let setting = Setting::of(suite, &source)?;
+    let addon = match kept {
+        Some(kept) => kept.addon(suite, &setting)?,
+        None => load_addon(suite, &setting, reload, session)?,
+    };
+    load_test_file(suite, file, &setting, addon)
+}
+
+/// The client as far as every test file of the same [`Setting`] shares it:
+/// Blizzard's UI code, the world profile, the mocks, the other addons, the
+/// addon and the login (decision T673), unless the file logs in itself.
+/// `session`: a debug session of the addon. For a plain addon (one
+/// [`runs::unbuilt`]) an error loading the addons is then reported and the
+/// rest loads, as in the client; otherwise it fails the load.
+fn load_addon(
+    suite: &Suite,
+    setting: &Setting,
+    reload: Option<&Reload>,
+    session: bool,
+) -> Result<AddonLoaded, String> {
     let build = suite.build;
     let session = session && build.build_id == runs::UNBUILT;
     let dir = &build.dir;
@@ -755,36 +860,8 @@ fn load_vm(
         wowlua_engine::clientdata::set(&mut vm, data);
     }
     wowlua_engine::set_world(&mut vm, suite.world);
-    // The machine the client runs on (decision T236): the file's
-    // `config({ platform = … })`, else the manifest's `test.platform`.
-    let source = file
-        .and_then(|f| wowlua_host::read(suite.root.join(&f.rel)).ok())
-        .unwrap_or_default();
-    let platform = match profile::config_text(&source, "platform") {
-        Some(name) => wowlua_engine::Platform::parse(&name).ok_or_else(|| {
-            format!("config: platform \"{name}\" is not one of \"mac\", \"windows\"")
-        })?,
-        None => suite.platform,
-    };
-    wowlua_engine::set_platform(&mut vm, platform);
-    // The screen it draws on (decision T237): the file's `config({ screen
-    // = { width, height, dpiScale, uiScale } })`, else the world profile's
-    // (T482), else the manifest's.
-    let screen = match profile::config_numbers(&source, "screen") {
-        Some(fields) => {
-            let get = |k: &str| fields.iter().find(|(n, _)| n == k).map(|(_, v)| *v);
-            let (Some(width), Some(height)) = (get("width"), get("height")) else {
-                return Err("config: screen needs a width and a height".into());
-            };
-            wowlua_engine::Screen {
-                width,
-                height,
-                dpi_scale: get("dpiScale").unwrap_or(1.0),
-                ui_scale: get("uiScale"),
-            }
-        }
-        None => profile_screen(suite, &source)?.unwrap_or(suite.screen),
-    };
+    wowlua_engine::set_platform(&mut vm, setting.platform);
+    let screen = setting.screen;
     wowlua_engine::set_screen(&mut vm, screen);
     if let Some(instrument) = suite.instrument {
         instrument(&mut vm);
@@ -795,7 +872,7 @@ fn load_vm(
     }
     if suite.coverage {
         let prefix = chunk_prefix(build);
-        vm.enable_coverage(Box::new(move |chunk: &[u8]| {
+        vm.enable_coverage(std::rc::Rc::new(move |chunk: &[u8]| {
             counted(
                 &prefix,
                 &String::from_utf8_lossy(chunk.strip_prefix(b"@").unwrap_or(chunk)),
@@ -829,7 +906,7 @@ fn load_vm(
     wowlua_engine::widgets::keep(&mut vm, Value::Table(ns));
     let table = Value::Table(ns);
     // The world profile, before the addon (decision T213).
-    let named = profile::named_in(&source);
+    let named = setting.profile.clone();
     if let (None, Some(text)) = (&named, &suite.profile_text) {
         profile::apply_text(&mut vm, controls, text, "given")?;
     } else if let Some(name) = named.or_else(|| suite.profile.clone()) {
@@ -856,14 +933,6 @@ fn load_vm(
         .map(|f| f.path.replace('\\', "/"))
         .collect();
     let mut loaded: HashSet<String> = HashSet::new();
-    let errors_before = |vm: &Vm| wowlua_engine::engine(vm).world.ui.errors.len();
-    let check = |vm: &mut Vm, from: usize, what: &str| -> Result<(), String> {
-        let errors = &wowlua_engine::engine(vm).world.ui.errors;
-        if errors.len() > from {
-            return Err(format!("{what}: {}", errors[from..].join("\n")));
-        }
-        Ok(())
-    };
     // (the addons' own errors, in a session: told, and the loading goes on)
     let told = |vm: &mut Vm, from: usize| {
         let errors = &wowlua_engine::engine(vm).world.ui.errors;
@@ -924,8 +993,51 @@ fn load_vm(
     } else {
         check(&mut vm, before, "loading the addon")?;
     }
-    let Some(file) = file else {
+    if !setting.manual {
         natives::login(&mut vm, &name);
+    }
+    Ok(AddonLoaded {
+        vm,
+        table,
+        wl,
+        saved,
+        loaded,
+    })
+}
+
+/// The UI code's errors so far.
+fn errors_before(vm: &Vm) -> usize {
+    wowlua_engine::engine(vm).world.ui.errors.len()
+}
+
+/// An error naming `what` when the UI code raised errors past `from`.
+fn check(vm: &mut Vm, from: usize, what: &str) -> Result<(), String> {
+    let errors = &wowlua_engine::engine(vm).world.ui.errors;
+    if errors.len() > from {
+        return Err(format!("{what}: {}", errors[from..].join("\n")));
+    }
+    Ok(())
+}
+
+/// The test file and its helpers in the client `setting` asked for;
+/// without a file, that client as it is.
+fn load_test_file(
+    suite: &Suite,
+    file: Option<&TestFile>,
+    setting: &Setting,
+    addon: AddonLoaded,
+) -> Result<(Vm, Option<TableRef>, Vec<String>), String> {
+    let AddonLoaded {
+        mut vm,
+        table,
+        wl,
+        saved,
+        mut loaded,
+    } = addon;
+    let build = suite.build;
+    let dir = &build.dir;
+    let name = build.addon_name.clone();
+    let Some(file) = file else {
         return Ok((vm, None, saved));
     };
     let before = errors_before(&vm);
@@ -943,7 +1055,7 @@ fn load_vm(
         Value::Table(t) => t,
         _ => return Ok((vm, None, saved)),
     };
-    // The lifecycle (step 5), unless the file drives it.
+    // The login is behind the file (or left to it) by what its source says.
     let settings = match get(&mut vm, tests, "settings") {
         Value::Table(t) => Some(t),
         _ => None,
@@ -952,8 +1064,12 @@ fn load_vm(
         let v = get(&mut vm, s, "lifecycle");
         text(&mut vm, v) == "manual"
     });
-    if !manual {
-        natives::login(&mut vm, &name);
+    if manual && !setting.manual {
+        return Err(
+            "config: `lifecycle = \"manual\"` is read before anything loads: write it as a \
+             literal in the test file's own top-level `config({ … })`"
+                .into(),
+        );
     }
     Ok((vm, Some(tests), saved))
 }
@@ -1254,7 +1370,7 @@ fn run_one(suite: &Suite, file: &TestFile, state: &mut Loaded, p: &Planned) -> O
             now: clock.0,
             elapsed_ms: clock.1,
         };
-        let mut fresh = match load(suite, file, Some(&reload)) {
+        let mut fresh = match load(suite, file, Some(&reload), None) {
             Ok(l) => l,
             Err(e) => break failed(format!("reloading the UI: {e}")),
         };

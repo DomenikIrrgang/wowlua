@@ -79,6 +79,7 @@ impl SecretRef {
     };
 }
 
+#[derive(Clone)]
 struct Entry<T> {
     value: T,
     marked: bool,
@@ -88,6 +89,7 @@ struct Entry<T> {
 }
 
 /// Slots of one object kind.
+#[derive(Clone)]
 pub(crate) struct Arena<T> {
     slots: Vec<Option<Entry<T>>>,
     generations: Vec<u32>,
@@ -222,22 +224,68 @@ impl<T> Arena<T> {
 }
 
 /// A Lua string: immutable bytes.
+#[derive(Clone)]
 pub struct LuaStr {
     pub bytes: Rc<[u8]>,
 }
 
+/// A value of the host's in the VM (its engine, a userdata's payload): any
+/// type that can be copied, so a whole VM can be ([`crate::Vm::copy`]).
+pub struct HostData(Box<dyn CopyAny>);
+
+trait CopyAny: std::any::Any {
+    fn copy(&self) -> Box<dyn CopyAny>;
+    fn as_any(&self) -> &dyn std::any::Any;
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+}
+
+impl<T: std::any::Any + Clone> CopyAny for T {
+    fn copy(&self) -> Box<dyn CopyAny> {
+        Box::new(self.clone())
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+impl HostData {
+    pub fn new<T: std::any::Any + Clone>(value: T) -> HostData {
+        HostData(Box::new(value))
+    }
+
+    pub fn downcast_ref<T: std::any::Any>(&self) -> Option<&T> {
+        (*self.0).as_any().downcast_ref()
+    }
+
+    pub fn downcast_mut<T: std::any::Any>(&mut self) -> Option<&mut T> {
+        (*self.0).as_any_mut().downcast_mut()
+    }
+}
+
+impl Clone for HostData {
+    fn clone(&self) -> HostData {
+        HostData((*self.0).copy())
+    }
+}
+
 /// A full userdata: an optional metatable and environment, and a payload the
 /// host defines.
+#[derive(Clone)]
 pub struct Userdata {
     /// Creation order (set by the heap): finalizers run newest first.
     pub serial: u64,
     pub meta: Option<TableRef>,
     pub env: Option<TableRef>,
-    pub data: Box<dyn std::any::Any>,
+    pub data: HostData,
 }
 
 /// Every collectable object.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Heap {
     pub(crate) strings: Arena<LuaStr>,
     /// Looked up, never iterated: its hasher is not observable.

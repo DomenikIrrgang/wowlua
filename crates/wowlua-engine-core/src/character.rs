@@ -78,6 +78,7 @@ pub struct Position {
     pub facing: f64,
 }
 
+#[derive(Clone)]
 pub struct Character {
     /// In copper.
     pub money: f64,

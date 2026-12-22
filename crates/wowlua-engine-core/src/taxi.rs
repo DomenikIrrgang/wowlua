@@ -9,7 +9,7 @@ pub fn open(vm: &mut Vm, npc: UnitId) {
     (hooks::get().taxi_open)(vm, npc)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Taxis {
     /// The flight masters' maps: unit → the test's table.
     pub defined: std::collections::BTreeMap<usize, TableRef>,

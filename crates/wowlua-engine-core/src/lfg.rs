@@ -71,7 +71,7 @@ pub enum Answer {
     Removed,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Lfg {
     pub listing: Option<Listing>,
     /// The server's other listings (none unless a test adds them).

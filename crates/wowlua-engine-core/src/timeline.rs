@@ -47,7 +47,7 @@ pub struct Event {
 }
 
 /// The timeline's script events, by ID.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Timeline {
     next: u32,
     events: BTreeMap<u32, Event>,

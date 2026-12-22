@@ -111,7 +111,7 @@ pub struct BookSpell {
     pub autocast: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Pets {
     pub hunter: bool,
     /// 1 unhappy, 2 content, 3 happy.

@@ -82,7 +82,7 @@ const ATTACHMENTS: usize = 12;
 /// The postage for a letter (recorded: one item, none).
 const POSTAGE: f64 = 30.0;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Mail {
     /// The mailboxes: unit → the test's table.
     pub boxes: BTreeMap<usize, TableRef>,

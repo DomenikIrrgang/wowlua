@@ -32,7 +32,7 @@ pub struct Sent {
 }
 
 /// Prefixes and messages.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Chat {
     pub prefixes: Vec<String>,
     pub sent: Vec<Sent>,

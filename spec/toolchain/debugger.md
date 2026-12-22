@@ -909,7 +909,7 @@ each tool that needs the package answers with them.
 
 An adopted addon is not built: a session, `check`, `test`, `debug` and
 `screenshot` load its own files from its own folder, as the client has them,
-compiling and copying nothing (decision T673). Its chunk names, `debugstack`
+compiling and copying nothing (decision T675). Its chunk names, `debugstack`
 and `GetAddOnMetadata` are the game's (`Interface/AddOns/<AddOn>/Core.lua`,
 the TOC's `## Version`), and a file the client cannot load (a syntax error,
 wowlua syntax in a `.lua` file) is a load error of that file, reported on
@@ -981,7 +981,7 @@ For its debugger page (decision T494):
 test leaves it: the first test's image at `-o`, the others' beside it
 (`<file>-<test>.png`). Without a test file it loads the addon as the client
 does, logs in, runs a second of frames and draws that; errors while it loads
-are printed and do not stop it (decision T673). A frame's image holds its own rectangle and what is
+are printed and do not stop it (decision T675). A frame's image holds its own rectangle and what is
 drawn of it and the widgets under it; an empty frame under it (a container
 with nothing shown) adds nothing (decision T658). `toMatchScreenshot` and
 `mock.screenshot` crop a frame the same way.

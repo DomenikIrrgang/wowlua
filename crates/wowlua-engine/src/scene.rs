@@ -748,7 +748,7 @@ pub(crate) struct Kept {
 /// The items kept from the last scene (the engine's `scene_kept`).
 fn kept(vm: &Vm) -> std::cell::RefMut<'_, Kept> {
     std::cell::RefMut::map(engine(vm).scene_kept.borrow_mut(), |k| {
-        k.get_or_insert_with(|| Box::new(Kept::default()))
+        k.0.get_or_insert_with(|| Box::new(Kept::default()))
             .downcast_mut::<Kept>()
             .expect("the scene's kept items")
     })

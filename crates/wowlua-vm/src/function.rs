@@ -27,6 +27,7 @@ pub struct NativeCall {
     pub upval_taints: Rc<[crate::taint::Taint]>,
 }
 
+#[derive(Clone)]
 pub struct LuaFunction {
     pub proto: Rc<Proto>,
     pub upvals: Box<[UpvalRef]>,
@@ -35,6 +36,7 @@ pub struct LuaFunction {
     pub taint: crate::taint::Taint,
 }
 
+#[derive(Clone)]
 pub struct NativeFunction {
     pub f: NativeFn,
     pub name: &'static str,
@@ -44,6 +46,7 @@ pub struct NativeFunction {
     pub taint: crate::taint::Taint,
 }
 
+#[derive(Clone)]
 pub enum Function {
     Lua(LuaFunction),
     Native(NativeFunction),
@@ -82,6 +85,7 @@ impl Function {
 
 /// An upvalue: open while it refers to a live stack slot of a thread,
 /// closed once that slot's scope ends.
+#[derive(Clone)]
 pub enum Upval {
     Open { thread: ThreadRef, idx: usize },
     Closed(crate::taint::Slot),

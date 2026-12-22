@@ -113,6 +113,7 @@ fn camera() -> Result<Arc<dyn Camera>, String> {
 /// `screenshotMatch(key, frame?, threshold, maxDiffRatio)`: `true`, or
 /// `false` and why.
 pub(crate) fn screenshot_match(vm: &mut Vm, c: NativeCall) -> Ret {
+    crate::natives::used_file();
     let key = vm.check_str(&c, 1)?;
     let key = String::from_utf8_lossy(vm.str_bytes(key)).into_owned();
     let threshold = vm.opt_number(&c, 3, 0.1)?;
@@ -170,6 +171,7 @@ pub(crate) fn screenshot_match(vm: &mut Vm, c: NativeCall) -> Ret {
 
 /// `screenshot(name, frame?)`: writes the image, returns its path.
 pub(crate) fn screenshot(vm: &mut Vm, c: NativeCall) -> Ret {
+    crate::natives::used_file();
     let name = vm.check_str(&c, 1)?;
     let name = String::from_utf8_lossy(vm.str_bytes(name)).into_owned();
     let frame = frame_arg(vm, c.arg(2)).map_err(|e| vm.error(&format!("mock.screenshot: {e}")))?;

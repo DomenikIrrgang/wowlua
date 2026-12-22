@@ -14,6 +14,7 @@ use crate::{engine, engine_mut};
 const KEPT: usize = 2000;
 
 /// The log: what was told since the host last read it.
+#[derive(Clone)]
 pub struct EventLog {
     entries: VecDeque<Logged>,
     /// The host's clock in nanoseconds, to time the handlers (none: not
