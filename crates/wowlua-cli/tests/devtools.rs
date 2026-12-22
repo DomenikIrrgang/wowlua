@@ -695,7 +695,7 @@ local function taken()
     expect(type(s.at)).toBe("number")
     expect(s.profile.money).toBe(12345)
     expect(s.profile.character.class).toBe("WARRIOR")
-    -- A WoW Forever character's last name (decision T672).
+    -- A WoW Forever character's last name (decision T674).
     expect(s.profile.character.name).toBe("Player")
     expect(s.profile.character.lastName).toBe("Lastname")
     expect(s.profile.units[1].name).toBe("Hogger")

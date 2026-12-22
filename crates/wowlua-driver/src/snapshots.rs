@@ -110,7 +110,7 @@ pub fn profile_text(snapshot: &Value) -> Result<(String, Vec<String>), String> {
         .as_object_mut()
         .ok_or_else(|| "the snapshot is no table".to_string())?;
     let mut secrets: Vec<String> = Vec::new();
-    // A WoW Forever character's last name (decision T672), scrubbed as
+    // A WoW Forever character's last name (decision T674), scrubbed as
     // `Lastname`; not among the names returned, which callers scrub as
     // `Player`.
     let mut last_name: Option<String> = None;

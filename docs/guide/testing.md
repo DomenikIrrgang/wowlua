@@ -97,6 +97,27 @@ run and your saved variables are in place. The tests of one file share that
 client, and every file starts with a fresh one. `@beforeAll`, `@afterEach`
 and `@afterAll` are the other hooks.
 
+The player is already in the world when a test file loads, so nothing in the
+file can change what your addon finds while it logs in, and an `@onLogin` in
+it never runs. To test the login itself, log in when you are ready:
+
+```wowlua title=tests/login.test.wowlua
+import test, config, expect from "wowlua:test"
+import * as mock from "wowlua:mock"
+
+config({ lifecycle = "manual" })
+
+@test("logs in with saved settings")
+local function savedSettings()
+    rawset(_G, "MyAddonDB", { scale = 2 })
+    mock.login()
+    expect(IsLoggedIn()).toBe(true)
+end
+```
+
+What every test file's login should find belongs in a file in `tests/mocks/`
+(they load before your addon) or in a [world profile](#world-profiles).
+
 > [!TIP]
 > Matchers are typed. `expect(count).toBe("3")` is a compile error when
 > `count` is a number, and a spy's `toHaveBeenCalledWith` is checked against

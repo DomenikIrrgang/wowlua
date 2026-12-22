@@ -30,7 +30,7 @@ use crate::{engine, engine_mut, widgets};
 
 /// The player's defensive state (on, and its procs counted: an expiry
 /// owed for an older proc is no longer the state's).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct AuraStates {
     defensive: bool,
     procs: u32,

@@ -28,7 +28,7 @@
 //!   snapshot`): `cargo xtask profile <its StdTest.lua>
 //!   crates/wowlua-engine/data/camelot-default-character.json` (the
 //!   checked-in one predates snapshots recording `lastName`: its
-//!   `"lastName": "Lastname"` was added by hand, decision T672);
+//!   `"lastName": "Lastname"` was added by hand, decision T674);
 //! - `/stdtest snapshot`: the character's world as a test profile,
 //!   `…/forever-camelot-character.json`;
 //! - the CVar flags: `crates/wowlua-engine/data/camelot-cvar-flags.txt`;
@@ -1724,7 +1724,7 @@ pub fn run(root: &Path, saved: &Path, gate: &mut Gate) -> Result<()> {
         crate::profile::run(saved, tmp.path())?;
         let text = std::fs::read_to_string(tmp.path())?;
         let path = client.join("forever-camelot-character.json");
-        // The character's last name, which snapshots before decision T672
+        // The character's last name, which snapshots before decision T674
         // lack (the full probe's `UnitName("player")` gives one).
         let mut text = me.scrub(&text);
         if me.last_name.is_some() {

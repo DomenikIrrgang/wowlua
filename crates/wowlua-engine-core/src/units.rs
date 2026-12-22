@@ -32,6 +32,7 @@ pub enum Reaction {
     Friendly,
 }
 
+#[derive(Clone)]
 pub struct Unit {
     pub guid: String,
     /// The creature it is (its data's `npcID`): the 3D world shows it as
@@ -287,7 +288,7 @@ pub const PVP_MATCH: usize = 3;
 pub const MAP: usize = 4;
 pub const CHAT: usize = 5;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Units {
     /// The player's auto attack on (`PLAYER_ENTER_COMBAT`).
     pub auto_attack: bool,
@@ -495,7 +496,7 @@ pub fn install(vm: &mut Vm) {
         display: None,
         name: "Player".into(),
         realm: None,
-        // WoW Forever's characters have a last name (decision T672).
+        // WoW Forever's characters have a last name (decision T674).
         last_name: forever_last_name(vm),
         level: 60.0,
         class: "WARRIOR".into(),
@@ -2076,7 +2077,7 @@ pub fn handle(vm: &mut Vm, id: UnitId) -> Value {
         serial: 0,
         meta: None,
         env: None,
-        data: Box::new(id),
+        data: wowlua_vm::heap::HostData::new(id),
     });
     let _ = vm
         .heap
@@ -2146,7 +2147,7 @@ pub fn spawn(vm: &mut Vm, c: NativeCall) -> Ret {
 
 /// The last name a WoW Forever player has when its data gives none: every
 /// character there has one (`RegionalUniqueNamesEnabled()` true; decision
-/// T672), the recorded character's (the ingest's placeholder).
+/// T674), the recorded character's (the ingest's placeholder).
 fn forever_last_name(vm: &Vm) -> Option<String> {
     (engine(vm).flavor == "camelot").then(|| "Lastname".to_string())
 }
@@ -3161,7 +3162,7 @@ fn number_field(v: Value) -> Option<f64> {
 
 /// `unit:setName(name [, lastName [, { quiet }]])`: a WoW Forever
 /// character's first and last name (the player's last name kept when none
-/// is given: it always has one there, decision T672); a change tells
+/// is given: it always has one there, decision T674); a change tells
 /// `UNIT_NAME_UPDATE` for each of the unit's tokens, as the client does
 /// (`quiet`: the unit had this name all along, nothing told).
 fn control_set_name(vm: &mut Vm, c: NativeCall) -> Ret {

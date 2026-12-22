@@ -1270,7 +1270,7 @@ end
 }
 
 /// A test's character has a last name on WoW Forever, as every character
-/// there does (`RegionalUniqueNamesEnabled()` true; decision T672): the
+/// there does (`RegionalUniqueNamesEnabled()` true; decision T674): the
 /// fresh character a test without a profile starts as, and the built-in
 /// profile over it (issue #325: Syndicator joins the two while it loads).
 #[test]
@@ -1992,8 +1992,10 @@ fn other_addons() {
             ),
             (
                 "tests/others.test.wowlua",
-                r#"import test, expect from "wowlua:test"
+                r#"import test, config, expect, beforeAll from "wowlua:test"
 import * as mock from "wowlua:mock"
+
+config({ lifecycle = "manual" })
 
 const G = _G :: any
 local told: string[] = {}
@@ -2002,6 +2004,11 @@ f:RegisterEvent("ADDON_LOADED")
 f:SetScript("OnEvent", function(_, _, name: string)
     table.insert(told, name)
 end)
+
+@beforeAll
+local function login()
+    mock.login()
+end
 
 @test("each loads first, as its own addon")
 local function each()
@@ -2136,18 +2143,24 @@ fn reload_ui() {
     let dir = project(
         r#""camelot": {}"#,
         &[
-            ("src/main.wowlua", "_G.Loaded = (_G.Loaded or 0) + 1\n"),
+            (
+                "src/main.wowlua",
+                r#"_G.Loaded = (_G.Loaded or 0) + 1
+export const entering: boolean[] = {}
+local f = CreateFrame("Frame")
+f:RegisterEvent("PLAYER_ENTERING_WORLD")
+f:SetScript("OnEvent", function(_, _, initial: boolean, reloading: boolean)
+    entering[1] = initial
+    entering[2] = reloading
+end)
+"#,
+            ),
             (
                 "tests/reload.test.wowlua",
                 r#"import test, expect, afterEach from "wowlua:test"
 import * as mock from "wowlua:mock"
+import entering from "/main"
 
-local entering: any[] = {}
-local f = CreateFrame("Frame")
-f:RegisterEvent("PLAYER_ENTERING_WORLD")
-f:SetScript("OnEvent", function(_, _, initial: boolean, reloading: boolean)
-    entering = { initial, reloading }
-end)
 local teardowns = 0
 
 @afterEach

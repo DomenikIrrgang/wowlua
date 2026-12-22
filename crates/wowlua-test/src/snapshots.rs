@@ -168,6 +168,7 @@ fn diff(old: &str, new: &str) -> String {
 
 /// `snapshot(key, text)`: `true`, or `false` and the diff.
 pub fn snapshot_native(vm: &mut Vm, c: NativeCall) -> Ret {
+    crate::natives::used_file();
     let key = match c.arg(1) {
         Value::Str(s) => String::from_utf8_lossy(vm.str_bytes(s)).into_owned(),
         _ => return Err(vm.error("snapshot: a key expected")),

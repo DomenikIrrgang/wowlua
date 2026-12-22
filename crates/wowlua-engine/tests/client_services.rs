@@ -196,7 +196,7 @@ return tostring(RegionalUniqueNamesEnabled()), name .. ' ' .. surname,
     );
 }
 
-/// The player always has a last name on WoW Forever (decision T672): data
+/// The player always has a last name on WoW Forever (decision T674): data
 /// for `mock.setPlayer` (a world profile's character) without one gives
 /// "Lastname", and `setName` without one keeps the player's.
 #[test]

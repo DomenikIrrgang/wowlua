@@ -550,7 +550,7 @@ Times are milliseconds unless named otherwise.
 `/wl snapshot <addon>` records the world the character is in as a world
 profile's data ([Tooling §16.1.4](../toolchain/tooling.md#1614-wowluamock),
 decision T498): the character, money, stats, gear and bags with their items'
-data (on WoW Forever its last name too, decision T672), the action bars,
+data (on WoW Forever its last name too, decision T674), the action bars,
 the place, the auras, the target, CVars that differ
 from their defaults, the key bindings, the chat channels, macros and the
 collections, through read-only calls only. It waits half a second (the toy

@@ -4,6 +4,7 @@
 //! here (`every_test_file_is_a_module` checks).
 
 mod client;
+mod copy;
 mod debug;
 mod diff;
 mod gc;

@@ -152,7 +152,7 @@ fn the_outer_error_handler_survives_a_nested_engine_call() {
 #[test]
 fn coverage_keeps_the_constants_of_the_functions_it_counts() {
     let mut vm = Vm::new();
-    vm.enable_coverage(Box::new(|name| name == b"=counted"));
+    vm.enable_coverage(std::rc::Rc::new(|name| name == b"=counted"));
     let f = vm
         .load(
             b"local t = { only_here_a = 1 } return function() return t.only_here_b end",

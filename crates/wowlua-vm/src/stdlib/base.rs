@@ -645,7 +645,7 @@ fn newproxy(vm: &mut Vm, c: NativeCall) -> Ret {
         serial: 0,
         meta,
         env: None,
-        data: Box::new(()),
+        data: crate::heap::HostData::new(()),
     });
     Ok(vec![Value::Userdata(u)])
 }

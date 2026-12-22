@@ -19,7 +19,7 @@ local function character()
 	local _, class = UnitClass("player")
 	local _, race = UnitRace("player")
 	-- The player's second name is its last name, on WoW Forever (decision
-	-- T672); none elsewhere.
+	-- T674); none elsewhere.
 	local name, lastName = UnitName("player")
 	return {
 	name = plain(name),

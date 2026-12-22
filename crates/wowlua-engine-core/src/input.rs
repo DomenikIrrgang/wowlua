@@ -22,7 +22,7 @@ use crate::widgets::{self, MethodFn, WidgetId};
 use crate::{engine, engine_mut};
 
 /// Where the mouse and the keyboard are.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Input {
     /// The frame under the mouse.
     pub mouse_focus: Option<WidgetId>,
