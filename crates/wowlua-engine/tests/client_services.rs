@@ -41,7 +41,8 @@ local ok = C_ChatInfo.RegisterAddonMessagePrefix('MyPrefix')
 local again = C_ChatInfo.RegisterAddonMessagePrefix('MyPrefix')
 local long = C_ChatInfo.RegisterAddonMessagePrefix(string.rep('x', 17))
 local party = C_ChatInfo.SendAddonMessage('MyPrefix', 'hi', 'PARTY')
-local whisper = C_ChatInfo.SendAddonMessage('MyPrefix', 'me', 'WHISPER', UnitName('player'))
+-- A WoW Forever character is whispered by first and last name.
+local whisper = C_ChatInfo.SendAddonMessage('MyPrefix', 'me', 'WHISPER', table.concat({ UnitName('player') }, ' '))
 local big = C_ChatInfo.SendAddonMessage('MyPrefix', string.rep('x', 256), 'WHISPER', 'Other')
 mock.receiveAddonMessage('MyPrefix', 'from them', 'GUILD', 'Friend-Realm')
 mock.receiveAddonMessage('Unregistered', 'x', 'GUILD', 'Friend-Realm')
@@ -53,7 +54,7 @@ return ok, again, long, party, whisper, big, #mock.sentAddonMessages(), tostring
     let got = run(&mut vm, "return table.concat(Got, ' | ')");
     assert_eq!(
         got,
-        ["MyPrefix:from them:GUILD:Friend-Realm | MyPrefix:me:WHISPER:Player-Realm"]
+        ["MyPrefix:from them:GUILD:Friend-Realm | MyPrefix:me:WHISPER:Player Lastname"]
     );
 }
 
@@ -169,6 +170,49 @@ return C_CVar.GetCVarDefault('MacUseCommandLeftClickAsRightClick'), table.concat
         r[1].starts_with("down LeftButton true, click LeftButton true, after true"),
         "{r:?}"
     );
+}
+
+/// The character the world starts with has a last name, as every WoW
+/// Forever character does (`RegionalUniqueNamesEnabled()` true): an addon
+/// joining the two while its file loads (Syndicator) loads (issue #325).
+#[test]
+fn the_starting_character_has_a_last_name() {
+    let mut vm = vm();
+    let r = run(
+        &mut vm,
+        "local name, surname = UnitName('player')
+return tostring(RegionalUniqueNamesEnabled()), name .. ' ' .. surname,
+    select(2, UnitFullName('player')), select(2, UnitNameFromGUID(UnitGUID('player'))), UnitPVPName('player')",
+    );
+    assert_eq!(
+        r,
+        [
+            "true",
+            "Player Lastname",
+            "Lastname",
+            "Lastname",
+            "Player Lastname"
+        ]
+    );
+}
+
+/// The player always has a last name on WoW Forever (decision T674): data
+/// for `mock.setPlayer` (a world profile's character) without one gives
+/// "Lastname", and `setName` without one keeps the player's.
+#[test]
+fn the_player_keeps_a_last_name_when_none_is_given() {
+    let mut vm = vm();
+    let r = run(
+        &mut vm,
+        "mock.setPlayer({ name = 'Ann', class = 'MAGE' })
+local a = table.concat({ UnitName('player') }, ' ')
+mock.setPlayer({ name = 'Ann', lastName = 'Smith', class = 'MAGE' })
+local b = table.concat({ UnitName('player') }, ' ')
+mock.player:setName('Tamsin')
+local c = table.concat({ UnitName('player') }, ' ')
+return a, b, c",
+    );
+    assert_eq!(r, ["Ann Lastname", "Ann Smith", "Tamsin Smith"]);
 }
 
 #[test]

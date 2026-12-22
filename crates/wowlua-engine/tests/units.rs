@@ -844,7 +844,7 @@ return bought",
     assert_eq!(
         r,
         [
-            "ITEM_PUSH(31, 132952) CHAT_MSG_LOOT(You receive item: |cnIQ1:|Hitem:2375::::::::60:::14:::::::|h[Battered Leather Gloves]|h|r, Player) PLAYER_MONEY(nil, nil)"
+            "ITEM_PUSH(31, 132952) CHAT_MSG_LOOT(You receive item: |cnIQ1:|Hitem:2375::::::::60:::14:::::::|h[Battered Leather Gloves]|h|r, Player Lastname) PLAYER_MONEY(nil, nil)"
         ]
     );
     wowlua_engine::clock::advance(&mut vm, 0.5);

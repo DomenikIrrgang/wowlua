@@ -2,6 +2,12 @@
 
 All notable changes to wowlua. Each minor version closes a milestone of the [roadmap](spec/roadmap.md).
 
+## Unreleased
+
+### Fixed
+
+- Tests (WoW Forever): the player always has a last name, as every WoW Forever character does: `UnitName("player")` returns `"Player", "Lastname"`, and `UnitPVPName("player")` `"Player Lastname"`. It returned no last name while `RegionalUniqueNamesEnabled()` was true, so an addon that joins the two names while its file loads (Syndicator) failed to load. A world profile's character or `mock.setPlayer` without `lastName` gets "Lastname" too, and `mock.player:setName(name)` keeps it. A new snapshot (`/wl snapshot`, then `wowlua profile snapshot`) records your character's last name, written as `Lastname` like your name and realm.
+
 ## 0.13.18 (2026-12-22)
 
 ### Changed

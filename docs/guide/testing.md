@@ -460,7 +460,7 @@ the game and turn it into one.
    character, gear, bags, action bars, auras, target and settings, then a
    reload saves it. `/wl snapshot`
 2. **Write the profile** In your addon's folder: it finds the snapshot in your
-   WoW installation, leaves out your character's name and realm and writes
+   WoW installation, leaves out your character's name, last name and realm and writes
    `tests/profiles/raid.json`. `wowlua profile snapshot raid`
 
 wowlua also has a profile of its own for WoW Forever: `northshire`. Name it

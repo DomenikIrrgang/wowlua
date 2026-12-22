@@ -239,7 +239,8 @@ return before, C_SkillInfo.GetSelectedSkill()",
 }
 
 /// Chat the player sends gets the server's answer on the next frame: what
-/// they say, a whisper to themselves (sent, then heard), the error for a
+/// they say, a whisper to themselves by first and last name (sent, then
+/// heard), the error for a
 /// name nobody has, and for party chat outside a party (decision T360).
 #[test]
 fn chat_messages_get_the_servers_answer() {
@@ -250,7 +251,7 @@ fn chat_messages_get_the_servers_answer() {
 local f = CreateFrame('Frame')
 for _, e in ipairs({ 'CHAT_MSG_SAY', 'CHAT_MSG_WHISPER', 'CHAT_MSG_WHISPER_INFORM', 'CHAT_MSG_SYSTEM' }) do f:RegisterEvent(e) end
 f:SetScript('OnEvent', function(_, e, text, author) Got[#Got + 1] = e .. '|' .. text .. '|' .. author end)
-local me = UnitName('player')
+local me = table.concat({ UnitName('player') }, ' ')
 C_ChatInfo.SendChatMessage('hello', 'SAY')
 C_ChatInfo.SendChatMessage('psst', 'WHISPER', nil, me)
 C_ChatInfo.SendChatMessage('anyone', 'WHISPER', nil, 'Nobody')
@@ -261,7 +262,7 @@ C_ChatInfo.SendChatMessage('team', 'PARTY')",
     wowlua_engine::clock::advance_frames(&mut vm, 1, 1000.0 / 60.0);
     let r = run(
         &mut vm,
-        "return table.concat(Got, '\\n'), UnitName('player')",
+        "return table.concat(Got, '\\n'), table.concat({ UnitName('player') }, ' ')",
     );
     let me = &r[1];
     let lines: Vec<&str> = r[0].lines().collect();
@@ -312,7 +313,7 @@ Emote = C_ChatInfo.PerformEmote('DANCE')",
     wowlua_engine::clock::advance_frames(&mut vm, 30, 1000.0 / 60.0);
     let r = run(
         &mut vm,
-        "return table.concat(Lines, '\\n'), tostring(UnitIsAFK('player')), tostring(Emote), UnitName('player')",
+        "return table.concat(Lines, '\\n'), tostring(UnitIsAFK('player')), tostring(Emote), table.concat({ UnitName('player') }, ' ')",
     );
     let lines: Vec<&str> = r[0].lines().collect();
     let me = &r[3];

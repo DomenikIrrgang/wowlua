@@ -53,8 +53,9 @@ return Ambiguate('Someone-' .. realm, 'none'), Ambiguate('Someone-Elsewhere', 'n
 }
 
 /// The realm the world gives the player: `GetRealmName` as it is,
-/// `GetNormalizedRealmName` without spaces and hyphens, both as
-/// `UnitFullName` and the player's own chat name have it (T537).
+/// `GetNormalizedRealmName` without spaces and hyphens (T537). On WoW
+/// Forever `UnitFullName`'s second value is the player's last name, which
+/// it always has (T674), not the realm.
 #[test]
 fn the_realm_functions_give_the_players_realm() {
     let mut vm = vm();
@@ -72,12 +73,7 @@ fn the_realm_functions_give_the_players_realm() {
             "return GetRealmName(), GetNormalizedRealmName(), select(2, UnitFullName('player')),
     Ambiguate('Someone-' .. GetNormalizedRealmName(), 'none')"
         ),
-        [
-            "Some Realm-Name",
-            "SomeRealmName",
-            "Some Realm-Name",
-            "Someone"
-        ]
+        ["Some Realm-Name", "SomeRealmName", "Lastname", "Someone"]
     );
 }
 

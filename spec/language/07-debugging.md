@@ -550,7 +550,8 @@ Times are milliseconds unless named otherwise.
 `/wl snapshot <addon>` records the world the character is in as a world
 profile's data ([Tooling §16.1.4](../toolchain/tooling.md#1614-wowluamock),
 decision T498): the character, money, stats, gear and bags with their items'
-data, the action bars, the place, the auras, the target, CVars that differ
+data (on WoW Forever its last name too, decision T674), the action bars,
+the place, the auras, the target, CVars that differ
 from their defaults, the key bindings, the chat channels, macros and the
 collections, through read-only calls only. It waits half a second (the toy
 box lists its toys a frame after its filters change), then keeps the result
@@ -566,7 +567,8 @@ the SavedVariables at the next `/reload` or logout:
 The snapshot is a runtime slice of its own, in every build with the dev
 console. On the desktop, `wowlua profile snapshot <name>` writes it as
 `tests/profiles/<name>.json` with the character's and other players' names
-and realm scrubbed, and wowlua studio imports it.
+and realm scrubbed (the character's last name as `Lastname`), and wowlua
+studio imports it.
 
 ## 7.8 Reflection
 
