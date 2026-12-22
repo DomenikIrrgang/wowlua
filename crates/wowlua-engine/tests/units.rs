@@ -239,6 +239,46 @@ return table.concat(added, ','), UnitName('nameplate2'), UnitName('targettarget'
 }
 
 #[test]
+fn a_forever_enemy_loses_its_nameplate_after_death_and_can_still_be_targeted() {
+    let mut vm = vm();
+    assert_eq!(
+        run(
+            &mut vm,
+            r#"
+local events = {}
+local listener = CreateFrame('Frame')
+listener:RegisterEvent('PLAYER_TARGET_DIED')
+listener:RegisterEvent('NAME_PLATE_UNIT_REMOVED')
+listener:SetScript('OnEvent', function(_, event, unit)
+    if event == 'NAME_PLATE_UNIT_REMOVED' then
+        assert(C_NamePlate.GetNamePlateForUnit(unit))
+    end
+    events[#events + 1] = event
+end)
+local enemy = mock.spawnUnit({name = 'Enemy', reaction = 'hostile'})
+enemy:showNameplate()
+mock.player:target(enemy)
+assert(C_NamePlate.GetNamePlateForUnit('target'))
+enemy:kill()
+assert(not UnitExists('target'))
+assert(C_NamePlate.GetNamePlateForUnit('nameplate1'))
+mock.advanceTime(0.2)
+assert(C_NamePlate.GetNamePlateForUnit('nameplate1'))
+mock.advanceTime(0.2)
+assert(not C_NamePlate.GetNamePlateForUnit('nameplate1'))
+mock.player:target(enemy)
+assert(UnitExists('target') and UnitIsDead('target'))
+enemy:showNameplate()
+mock.advanceTime(1)
+assert(not C_NamePlate.GetNamePlateForUnit('target'))
+return table.concat(events, ',')
+"#,
+        ),
+        ["PLAYER_TARGET_DIED,NAME_PLATE_UNIT_REMOVED"]
+    );
+}
+
+#[test]
 fn nameplates_are_placed_over_the_world() {
     let mut vm = vm();
     let r = run(
