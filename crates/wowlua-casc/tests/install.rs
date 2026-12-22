@@ -481,14 +481,16 @@ fn spells_read_as_the_client_shows_them() {
     }
     eprintln!("{same} the same, {by_power} where power counts, {unknown} unknown");
     assert!(differ.is_empty(), "{}", differ.join("\n"));
-    assert!(same >= 190, "{same}");
+    assert!(same >= 184, "{same}");
 }
 
 /// What 70755 changed since the recordings: Rake's and Pounce's damage;
-/// 70862 Thorns' (rank 2 at level 21: 6 where the recording has 8)
-/// (until the trainers are recorded again: tests/ingame/PROBES.md, "The
+/// 70862 Thorns' (rank 2 at level 21: 6 where the recording has 8); 71542
+/// Lacerate's (20% weapon damage per application, before 10%) (until the trainers are recorded again: tests/ingame/PROBES.md, "The
 /// Camelot update").
-const NEWER_DESCRIPTIONS: &[u32] = &[1822, 1823, 1824, 9005, 9823, 9827, 9904, 782];
+const NEWER_DESCRIPTIONS: &[u32] = &[
+    1822, 1823, 1824, 9005, 9823, 9827, 9904, 782, 1235826, 1235827, 414644,
+];
 
 /// camelot's spells' power costs as the client's `GetSpellPowerCost`
 /// answers them in the trainers' recordings: each cost's power type and
@@ -499,10 +501,10 @@ const NEWER_DESCRIPTIONS: &[u32] = &[1822, 1823, 1824, 9005, 9823, 9827, 9904, 7
 ///
 /// `NEWER_COSTS`: what 70707's server changed (its hotfixes) since the
 /// recordings (70425): the paladin's blessings cost nothing, Holy Shield
-/// less; 70755's tables two more spells' costs (until the trainers are
-/// recorded again: tests/ingame/PROBES.md, "The Camelot update").
+/// less; 70755's tables two more spells' costs, 71542's two more (until the
+/// trainers are recorded again: tests/ingame/PROBES.md, "The Camelot update").
 const NEWER_COSTS: &[u32] = &[
-    1038, 19977, 19978, 19979, 20927, 20928, 25890, 1239242, 1239243,
+    1038, 19977, 19978, 19979, 20927, 20928, 25890, 1239242, 1239243, 1311590, 1311595,
 ];
 
 #[test]

@@ -48,6 +48,7 @@ pub struct Instance {
 }
 
 /// The encounter under way.
+#[derive(Clone)]
 pub struct Active {
     pub id: f64,
     pub name: String,
@@ -57,7 +58,7 @@ pub struct Active {
     pub bosses: Vec<UnitId>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Encounters {
     pub instance: Option<Instance>,
     pub active: Option<Active>,

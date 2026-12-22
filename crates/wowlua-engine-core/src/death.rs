@@ -38,7 +38,7 @@ const CORPSE_PLACED_AFTER: f64 = 0.148;
 /// death, recorded).
 const RELEASE_TIME: f64 = 360.0;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Death {
     /// When the player died (the clock's seconds), while dead.
     pub died_at: Option<f64>,

@@ -69,17 +69,21 @@ For each test file and flavor, the runner:
 3. loads the rest of the **whole addon** in its computed load order,
    compiled with the `test` profile (exactly as the generated TOC would load
    it, XML included, as the addon's code),
-4. loads the test file after the helpers it imports (its top-level code
-   runs),
-5. unless the file opted out, fires the lifecycle: `ADDON_LOADED` for each
+4. unless the file opted out, fires the lifecycle: `ADDON_LOADED` for each
    of the `test.addons` loaded and then for the addon, `PLAYER_LOGIN`, and
    `PLAYER_ENTERING_WORLD` (`isInitialLogin = true`),
+5. loads the test file after the helpers it imports (its top-level code
+   runs, in the world: decision T673),
 6. runs `@beforeAll`, then each test with its `@beforeEach` / `@afterEach`
    hooks, then `@afterAll`.
 
-A test file opts out of step 5 with `config({ lifecycle = "manual" })` from
-`wowlua:test` at its top level, and then drives the lifecycle itself with
-`mock.login()`. Tests within one file share the VM. Each file starts fresh.
+A test file opts out of step 4 with `config({ lifecycle = "manual" })` from
+`wowlua:test` at its top level (a literal, read before anything loads; one
+only its running code sets fails the file), and then drives the lifecycle
+itself with `mock.login()`: for what the addon must find while it logs in.
+What every file's login should find goes into `tests/mocks/` or the world
+profile. A handler a test file registers for the login (`@onLoad`,
+`@onLogin`, `PLAYER_LOGIN`) runs only in such a file. Tests within one file share the VM. Each file starts fresh.
 An error while loading (a step above) fails the file, Blizzard's code's
 included (with `test.blizzard-ui`: it runs without an error in the client,
 so the engine must too). An error that reaches
@@ -517,7 +521,12 @@ wowlua test [filter…] [--flavor <f>] [-u] [--watch] [--coverage] [--reporter <
 - Each test file runs once **per manifest flavor** by default. `--flavor`
   restricts the run, and `@flavors` restricts individual tests.
 - Each file and flavor runs in a fresh VM. Files run in parallel, one a
-  core, or `--jobs` at once.
+  core, or `--jobs` at once. Steps 1 to 4 of §16.1.2 end the same for every
+  file with the same platform, screen and world profile, so each thread
+  takes them once for the setting most of the run's files have and gives
+  each such file a copy of that VM (decision T672); no file sees what
+  another did. A VM the host has a part in (`--profile-out`, a debugger,
+  `--game-data`, `--world`) and a `mock.reloadUI` pass load in full.
 - `filter` keeps the test files and tests whose path or name contains it;
   several keep those that contain any of them. A file whose path and
   source contain none of them is not loaded (a test's name is written in

@@ -14,7 +14,7 @@ use crate::{engine, engine_mut, widgets};
 
 /// The account's layouts: the active one's index, the saved ones (a Lua
 /// list of layout infos, as `SaveLayouts` gave them).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct EditMode {
     pub active: Option<f64>,
     pub saved: Option<Value>,

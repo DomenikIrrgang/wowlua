@@ -107,7 +107,20 @@ use std::collections::HashMap;
 use wowlua_vm::stdlib::Ret;
 use wowlua_vm::{NativeCall, NativeFn, Value, Vm};
 
+/// What a scene built last left for the next one to draw faster: a cache,
+/// so a copy of the engine starts without it and builds its first scene
+/// anew.
+#[derive(Default)]
+pub struct SceneKept(pub Option<Box<dyn std::any::Any>>);
+
+impl Clone for SceneKept {
+    fn clone(&self) -> SceneKept {
+        SceneKept(None)
+    }
+}
+
 /// The engine's state, kept in the VM's host slot.
+#[derive(Clone)]
 pub struct Engine {
     pub flavor: String,
     /// The machine the client runs on (decision T236): its machine-specific
@@ -138,7 +151,7 @@ pub struct Engine {
     pub scene_bounds: std::cell::RefCell<Option<widgets::KnownBounds>>,
     /// The frames' items of the last scene, kept (decision T542).
     /// (`wowlua_engine::scene`'s, which keeps them.)
-    pub scene_kept: std::cell::RefCell<Option<Box<dyn std::any::Any>>>,
+    pub scene_kept: std::cell::RefCell<SceneKept>,
     pub world: widgets::World,
     pub timers: clock::Timers,
     /// The events owed at the frame's end (`batch`).
@@ -576,7 +589,7 @@ pub fn install(vm: &mut Vm, flavor: &str) -> Result<(), String> {
         .map(|(name, _)| *name)
         .filter(|name| !own.contains_key(name))
         .collect();
-    vm.host = Some(Box::new(Engine {
+    vm.host = Some(wowlua_vm::heap::HostData::new(Engine {
         flavor: flavor.to_string(),
         platform: Platform::Mac,
         screen: Screen::default(),

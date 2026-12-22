@@ -11,8 +11,9 @@
 //! source contains it (`WOWLUA_TAINT_TRACE=Blizzard_AuraContainer`): where
 //! Blizzard's code picks up an addon's taint.
 
-use std::collections::HashMap;
 use std::rc::Rc;
+
+use rustc_hash::FxHashMap;
 
 use crate::proto::{Op, Proto, Rk};
 use crate::taint::{Origin, Taint};
@@ -45,10 +46,11 @@ pub enum Record {
 }
 
 /// The VM's origin records, with an index for reuse.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Origins {
     records: Vec<Record>,
-    index: HashMap<(usize, usize, u32, bool), Origin>,
+    /// Looked up, never iterated: its hasher is not observable.
+    index: FxHashMap<(usize, usize, u32, bool), Origin>,
 }
 
 impl Origins {
@@ -144,17 +146,14 @@ impl Vm {
 
     /// The running Lua function's site at instruction `pc`.
     fn site(&self, proto: &Proto, pc: usize) -> Site {
-        let level = self.levels().into_iter().find(|l| l.what != "C");
-        let func = match &level {
-            Some(l) => match &l.name {
-                Some((_, name)) => name.clone(),
-                None if l.what == "main" => "main chunk".to_string(),
-                None => format!(
-                    "<{}:{}>",
-                    String::from_utf8_lossy(&l.short_src),
-                    l.linedefined
-                ),
-            },
+        let func = match self.running_lua() {
+            Some((_, Some((_, name)))) => name,
+            Some((f, None)) if f.line_defined == 0 => "main chunk".to_string(),
+            Some((f, None)) => format!(
+                "<{}:{}>",
+                String::from_utf8_lossy(&crate::vm::chunkid(&f.source)),
+                f.line_defined
+            ),
             None => "?".to_string(),
         };
         let source = String::from_utf8_lossy(&crate::vm::chunkid(&proto.source))

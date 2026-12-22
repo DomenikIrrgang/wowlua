@@ -18,6 +18,7 @@ use crate::{engine, engine_mut};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimerId(pub usize);
 
+#[derive(Clone)]
 pub struct Timer {
     pub due: f64,
     pub every: f64,
@@ -33,7 +34,7 @@ pub struct Timer {
     pub pin: Option<usize>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Timers {
     pub list: Vec<Timer>,
     /// The timers still to fire, by index (finished ones leave it: the
@@ -231,7 +232,7 @@ fn schedule(vm: &mut Vm, seconds: f64, callback: Value, runs: f64, handle: bool)
             serial: 0,
             meta: Some(meta),
             env: Some(own),
-            data: Box::new(id),
+            data: wowlua_vm::heap::HostData::new(id),
         });
         out = Value::Userdata(ud);
         out

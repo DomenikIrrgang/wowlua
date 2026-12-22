@@ -85,7 +85,7 @@ pub struct Logged {
     pub watched: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Quests {
     /// The defined quests: ID → the test's table.
     pub defined: std::collections::BTreeMap<i64, TableRef>,

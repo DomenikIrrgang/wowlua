@@ -32,7 +32,7 @@ pub fn control_unlearn(vm: &mut Vm, c: NativeCall) -> Ret {
 /// that name, 5149 and 5300, the one classic's hunters cast).
 pub const BEAST_TRAINING: f64 = 5149.0;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Trainers {
     /// The NPCs' trainers: unit → the test's table.
     pub defined: std::collections::BTreeMap<usize, TableRef>,

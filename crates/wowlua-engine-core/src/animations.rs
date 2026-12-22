@@ -54,7 +54,7 @@ impl Playing {
 }
 
 /// The groups playing now, by widget.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Animations {
     pub playing: HashMap<usize, Playing>,
 }

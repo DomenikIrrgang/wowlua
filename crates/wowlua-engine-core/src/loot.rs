@@ -63,7 +63,7 @@ pub struct Placed {
 }
 
 /// The loot window.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Loot {
     /// The corpse looted, when the window is open.
     pub from: Option<UnitId>,

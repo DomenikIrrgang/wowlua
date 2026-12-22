@@ -41,7 +41,7 @@ pub struct Owned {
     pub ends: f64,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct AuctionHouse {
     pub houses: BTreeMap<usize, TableRef>,
     pub open: Option<UnitId>,

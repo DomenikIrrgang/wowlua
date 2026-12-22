@@ -4,6 +4,11 @@ All notable changes to wowlua. Each minor version closes a milestone of the [roa
 
 ## Unreleased
 
+### Changed
+
+- `wowlua test` is several times faster for an addon with many test files and `test.blizzard-ui` (SuuUI's 509 files: 1:33 instead of 10:30 with 8 jobs). Blizzard's UI and your addon load, and the player logs in, once per job, and each test file starts from a copy of that client instead of doing it all again. Each file still starts fresh and sees nothing of the files before it. Files whose `config` names another profile, platform or screen than most load their own client, as before.
+- **Test files load after the login** (breaking): a test file's top-level code now runs with the player already in the world; before, it ran just before the login. If a file prepares something your addon must find while it logs in (saved variables, an `@onLogin` or `PLAYER_LOGIN` handler of its own), give it `config({ lifecycle = "manual" })` and call `mock.login()` when it is ready, or move what every file needs to `tests/mocks/`. `lifecycle` is read before anything loads, so write it as a literal.
+
 ### Fixed
 
 - Tests (WoW Forever): in a dungeon, raid, encounter or PvP match, who an enemy targets is secret, as in the game. A token reached through a unit outside your group (`targettarget` through the enemy you target, `focustarget`, `party1targettarget`) answers `UnitClass`, `UnitClassBase`, `UnitGUID` and `UnitName` with secrets and `C_Secrets.ShouldUnitIdentityBeSecret` true even when it names your party member, whose own `party1` stays readable. `UnitIsUnit` with such a token is a secret boolean against `"player"` and answers nothing (nil) against any other token, as `C_Secrets.CanCompareUnitTokens` says; `UnitIsUnit("target", "player")` of the enemy itself is a plain boolean again. `UnitIsPlayer`, `UnitReaction`, `UnitInParty` and `UnitIsFriend` stay readable. A target-of-target frame that read the class to colour itself got a plain class in tests and a secret one in the game: paint with the secret instead (`C_ClassColor.GetClassColor(token)` gives a colour with secret channels that `SetVertexColor`, `SetStatusBarColor` and `SetTextColor` take, and `SetAlphaFromBoolean` takes the secret `UnitIsUnit`).
