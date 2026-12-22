@@ -16,7 +16,7 @@ use crate::{engine, engine_mut, widgets};
 /// The search's results after it is set (recorded).
 const SEARCH_AFTER: f64 = 0.081;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Achievements {
     /// The search's results, once built.
     pub results: Vec<f64>,

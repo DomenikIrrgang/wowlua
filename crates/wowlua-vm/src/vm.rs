@@ -203,7 +203,7 @@ pub struct Vm {
     pub taint_trace: Option<String>,
     /// The host's state (the engine's, spec emulator §17.6), for its
     /// natives.
-    pub host: Option<Box<dyn std::any::Any>>,
+    pub host: Option<crate::heap::HostData>,
     /// The host's answer to whether an object keeps secrets its layout
     /// passes from untrusted code (`hooksecurefunc`'s hooks on it: the
     /// engine's `UntrustedLayoutScriptExecution`).
@@ -342,6 +342,151 @@ impl Vm {
             *slot = Value::Nil;
             self.pin_free.push(key);
         }
+    }
+
+    /// A copy of this VM: every object, handle, count and setting as it is
+    /// here, so whatever runs in the copy does what it would do in this VM,
+    /// and neither sees what the other does after. What the two still share
+    /// never changes: compiled functions and strings' bytes. `output` is
+    /// where the copy's `print` writes.
+    ///
+    /// None while Lua runs in it, or with a debugger, a profiler or a call
+    /// guard attached: those are the host's and belong to one VM.
+    pub fn copy(&self, output: impl FnMut(&[u8]) + 'static) -> Option<Vm> {
+        if self.debugger.is_some()
+            || self.dbg.is_some()
+            || self.profiler.is_some()
+            || self.call_guard.is_some()
+            || self.run_depth != 0
+            || self.c_depth != 0
+            || !self.cur.frames.is_empty()
+            || !self.cstack.is_empty()
+            || self.in_finalizer
+        {
+            return None;
+        }
+        // (every field named: a new one does not compile until it is
+        // copied here too)
+        let Vm {
+            rules,
+            result_taints,
+            taint_names,
+            taint_ids,
+            clock,
+            error_handler,
+            on_dropped_error,
+            heap,
+            cur,
+            current,
+            main,
+            globals,
+            registry,
+            string_meta,
+            names,
+            c_depth,
+            secret_used,
+            origins,
+            taint_trace,
+            host,
+            untrusted_layout_forbidden,
+            secret_reveal,
+            cstack,
+            errfunc,
+            errfunc_proxy,
+            in_errfunc,
+            output: _,
+            coverage,
+            cov_frame,
+            hook_mask,
+            hook_base,
+            hooks_on,
+            call_hooks,
+            call_guard: _,
+            instructions,
+            protected,
+            aborted,
+            debugger: _,
+            dbg: _,
+            profiler: _,
+            native_cost,
+            pinned,
+            pin_free,
+            gc_threshold,
+            gc_stopped,
+            gc_pause,
+            gc_stepmul,
+            gc_cycle_work,
+            finalized,
+            to_finalize,
+            in_finalizer,
+            run_depth,
+            co_base,
+            yield_site,
+            yield_values,
+            resume_chain,
+            rand_state,
+            gc_cycles,
+        } = self;
+        Some(Vm {
+            rules: *rules,
+            result_taints: result_taints.clone(),
+            taint_names: taint_names.clone(),
+            taint_ids: taint_ids.clone(),
+            clock: *clock,
+            error_handler: *error_handler,
+            on_dropped_error: *on_dropped_error,
+            heap: heap.clone(),
+            cur: cur.clone(),
+            current: *current,
+            main: *main,
+            globals: *globals,
+            registry: *registry,
+            string_meta: *string_meta,
+            names: *names,
+            c_depth: *c_depth,
+            secret_used: *secret_used,
+            origins: origins.clone(),
+            taint_trace: taint_trace.clone(),
+            host: host.clone(),
+            untrusted_layout_forbidden: *untrusted_layout_forbidden,
+            secret_reveal: *secret_reveal,
+            cstack: cstack.clone(),
+            errfunc: *errfunc,
+            errfunc_proxy: *errfunc_proxy,
+            in_errfunc: *in_errfunc,
+            output: Box::new(output),
+            coverage: coverage.clone(),
+            cov_frame: *cov_frame,
+            hook_mask: *hook_mask,
+            hook_base: *hook_base,
+            hooks_on: *hooks_on,
+            call_hooks: *call_hooks,
+            call_guard: None,
+            instructions: *instructions,
+            protected: *protected,
+            aborted: *aborted,
+            debugger: None,
+            dbg: None,
+            profiler: None,
+            native_cost: *native_cost,
+            pinned: pinned.clone(),
+            pin_free: pin_free.clone(),
+            gc_threshold: *gc_threshold,
+            gc_stopped: *gc_stopped,
+            gc_pause: *gc_pause,
+            gc_stepmul: *gc_stepmul,
+            gc_cycle_work: *gc_cycle_work,
+            finalized: finalized.clone(),
+            to_finalize: to_finalize.clone(),
+            in_finalizer: *in_finalizer,
+            run_depth: *run_depth,
+            co_base: *co_base,
+            yield_site: *yield_site,
+            yield_values: yield_values.clone(),
+            resume_chain: resume_chain.clone(),
+            rand_state: *rand_state,
+            gc_cycles: *gc_cycles,
+        })
     }
 
     /// A VM with Lua 5.1's base library and the standard libraries.
@@ -2402,6 +2547,40 @@ impl Vm {
         out
     }
 
+    /// The name of the function Lua frame `caller` is calling, from its call
+    /// instruction (`getfuncname`).
+    fn called_name(&self, caller: usize) -> Option<(&'static str, String)> {
+        let f = &self.cur.frames[caller];
+        let pc = f.pc.saturating_sub(1);
+        match f.proto.code.get(pc) {
+            Some(Op::Call { a, .. } | Op::TailCall { a, .. } | Op::TForLoop { a, .. }) => {
+                obj_name(&self.heap, &f.proto, pc, *a)
+            }
+            _ => None,
+        }
+    }
+
+    /// The running Lua function and its name, as [`Vm::levels`]' first
+    /// level of Lua code tells it, without working out the others (a deep
+    /// stack's cost far more than this one).
+    pub(crate) fn running_lua(&self) -> Option<(&Proto, Option<(&'static str, String)>)> {
+        let last = self.cur.frames.len().checked_sub(1)?;
+        let f = &self.cur.frames[last];
+        // Called by Lua code: no native in between, and not a tail call.
+        let by_native = self
+            .cstack
+            .iter()
+            .rev()
+            .find(|c| c.at_frames != last + 1)
+            .is_some_and(|c| c.at_frames == last);
+        let name = if f.tail || by_native || last == 0 {
+            None
+        } else {
+            self.called_name(last - 1)
+        };
+        Some((&f.proto, name))
+    }
+
     /// The call stack as `lua_getstack` and `lua_getinfo` see it, innermost
     /// first (level 0 is the running function); a tail call adds a level.
     pub fn levels(&self) -> Vec<Level> {
@@ -2409,19 +2588,8 @@ impl Vm {
         let mut out = Vec::new();
         for (i, e) in entries.iter().enumerate() {
             let tail = matches!(e, StackEntry::Lua(fi) if self.cur.frames[*fi].tail);
-            // The name comes from the caller's call instruction, when the
-            // caller is Lua code (`getfuncname`).
             let name = match entries.get(i + 1) {
-                Some(StackEntry::Lua(ci)) if !tail => {
-                    let f = &self.cur.frames[*ci];
-                    let pc = f.pc.saturating_sub(1);
-                    match f.proto.code.get(pc) {
-                        Some(
-                            Op::Call { a, .. } | Op::TailCall { a, .. } | Op::TForLoop { a, .. },
-                        ) => obj_name(&self.heap, &f.proto, pc, *a),
-                        _ => None,
-                    }
-                }
+                Some(StackEntry::Lua(caller)) if !tail => self.called_name(*caller),
                 _ => None,
             };
             match e {

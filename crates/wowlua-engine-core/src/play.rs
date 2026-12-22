@@ -3,6 +3,7 @@
 use crate::widgets::{self, WidgetId};
 
 /// The mouse held down while playing.
+#[derive(Clone)]
 pub struct Press {
     pub right: bool,
     /// The frame it was pressed on; none: the world.

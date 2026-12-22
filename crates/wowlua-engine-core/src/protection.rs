@@ -213,6 +213,7 @@ pub fn hardware_global(vm: &mut Vm, c: NativeCall) -> Ret {
 }
 
 /// A refused protected action.
+#[derive(Clone)]
 pub struct Refusal {
     pub event: &'static str,
     pub addon: String,
@@ -272,6 +273,10 @@ pub fn refuse(vm: &mut Vm, event: &'static str, action: String) {
 /// #275), the method alone for one without a name (unverified), and
 /// `UNKNOWN()` through `pcall` (`/stdtest engine blocked`).
 pub fn refuses_method(vm: &mut Vm, id: WidgetId, f: &crate::api::Function) -> bool {
+    // (out of combat nothing is: asked first, every method call comes here)
+    if !engine(vm).units.lockdown {
+        return false;
+    }
     // `SetAttribute` too (`/stdtest engine blocked`).
     let protected_method = f
         .doc
@@ -285,10 +290,7 @@ pub fn refuses_method(vm: &mut Vm, id: WidgetId, f: &crate::api::Function) -> bo
     // decision T647).
     let any_frame = f.short == "SetPropagateKeyboardInput";
     let e = engine(vm);
-    if !(e.units.lockdown
-        && tainted(vm)
-        && (any_frame || (protected_method && widgets::protected(e, id))))
-    {
+    if !(tainted(vm) && (any_frame || (protected_method && widgets::protected(e, id)))) {
         return false;
     }
     let action = match (vm.called_as(), engine(vm).world.widgets[id.0].name.clone()) {

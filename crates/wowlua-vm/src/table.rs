@@ -51,7 +51,7 @@ struct Node {
     next: Option<u32>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Table {
     arr: Vec<Slot>,
     /// Empty: Lua's shared dummy node.

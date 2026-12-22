@@ -30,6 +30,7 @@ use wowlua_vm::{NativeCall, NativeFn, Value, Vm};
 use crate::{engine, engine_mut};
 
 /// The action bar page (`C_ActionBar.GetActionBarPage`).
+#[derive(Clone)]
 pub struct Bars {
     pub page: f64,
 }

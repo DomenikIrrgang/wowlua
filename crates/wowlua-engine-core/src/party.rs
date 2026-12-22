@@ -43,7 +43,7 @@ const TRADE: f64 = 1.0;
 /// The trade's slots.
 const TRADE_SLOTS: usize = 7;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Party {
     /// A party, maybe of the player alone (an invitation out).
     pub formed: bool,

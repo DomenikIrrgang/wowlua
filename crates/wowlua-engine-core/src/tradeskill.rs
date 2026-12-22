@@ -61,7 +61,7 @@ pub struct Timing {
     pub slot_first: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct TradeSkill {
     /// The window open: its profession (upper case).
     pub open: Option<String>,

@@ -33,7 +33,7 @@ use crate::{engine, engine_mut};
 use xml::Element;
 
 /// The UI code's templates, intrinsic frame types and load errors.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Registry {
     /// Virtual elements by lower-case name.
     pub templates: HashMap<String, Rc<Element>>,

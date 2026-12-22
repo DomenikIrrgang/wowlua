@@ -6,8 +6,8 @@ use std::cell::RefCell;
 use wowlua_vm::stdlib::Ret;
 use wowlua_vm::{NativeCall, TableRef, Value, Vm};
 
-#[derive(Default)]
-struct State {
+#[derive(Clone, Default)]
+pub(crate) struct State {
     printed: Vec<u8>,
     errors: Vec<String>,
     /// Where each error was raised (its stack), for the runner's reports.
@@ -30,6 +30,8 @@ struct State {
     /// The SavedVariables a reload keeps, set at the next login.
     saved: Option<Vec<(String, crate::saved::Saved)>>,
     has_bindings: bool,
+    /// See [`used_file`].
+    pub(crate) used_file: bool,
 }
 
 /// Where a run's output goes as it happens.
@@ -63,6 +65,22 @@ fn tee(o: Output) {
 
 pub fn reset() {
     STATE.with(|s| *s.borrow_mut() = State::default());
+}
+
+/// The thread's state, for a copy of the client it belongs to.
+pub(crate) fn state() -> State {
+    STATE.with(|s| s.borrow().clone())
+}
+
+/// [`state`]'s, again the thread's.
+pub(crate) fn set_state(state: State) {
+    STATE.with(|s| *s.borrow_mut() = state);
+}
+
+/// The running code asked for something that belongs to the test file (its
+/// snapshots, its screenshots).
+pub(crate) fn used_file() {
+    STATE.with(|s| s.borrow_mut().used_file = true);
 }
 
 pub fn print_sink(bytes: &[u8]) {

@@ -22,6 +22,7 @@ use wowlua_vm::{NativeCall, NativeFn, TableRef, Value, Vm};
 use crate::{engine, engine_mut, widgets};
 
 /// A binding from an addon's `Bindings.xml`.
+#[derive(Clone)]
 pub struct Binding {
     pub name: String,
     pub header: Option<String>,
@@ -31,6 +32,7 @@ pub struct Binding {
 
 /// An override binding: its owner, priority, key and command (`CLICK
 /// name:button`, `SPELL name`, `MACRO x`, `ITEM name` or a binding's).
+#[derive(Clone)]
 pub struct Override {
     pub owner: Value,
     pub priority: bool,
@@ -39,6 +41,7 @@ pub struct Override {
 }
 
 /// An addon a test defined.
+#[derive(Clone)]
 pub struct Addon {
     pub name: String,
     pub metadata: Vec<(String, String)>,
@@ -56,6 +59,7 @@ pub struct Addon {
 
 /// An addon folder's files: its folder, TOC, addon table and whether it
 /// has a `Bindings.xml`.
+#[derive(Clone)]
 pub struct AddonFiles {
     pub dir: std::path::PathBuf,
     pub toc: std::path::PathBuf,
@@ -91,7 +95,7 @@ pub fn find_addon_file(
     (!parts.is_empty() && wowlua_host::is_file(&cur)).then_some(cur)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Bindings {
     pub bindings: Vec<Binding>,
     /// Key → binding name (`SetBinding`).

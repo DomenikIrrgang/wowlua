@@ -86,7 +86,7 @@ const BATCHED: &[&str] = &[
     "UPDATE_TRADESKILL_CAST_STOPPED",
 ];
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Batch {
     /// Batching (`setFrameBatching`).
     pub on: bool,

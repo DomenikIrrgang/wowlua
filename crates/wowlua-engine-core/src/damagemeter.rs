@@ -126,6 +126,7 @@ impl Session {
     }
 }
 
+#[derive(Clone)]
 pub struct DamageMeter {
     /// The ID the next session gets.
     next_id: f64,

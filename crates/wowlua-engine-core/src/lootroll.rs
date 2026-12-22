@@ -92,7 +92,7 @@ impl Roll {
 }
 
 /// The rolls of the session and the loot history's encounters.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct LootRolls {
     pub rolls: Vec<Roll>,
     pub next_id: f64,

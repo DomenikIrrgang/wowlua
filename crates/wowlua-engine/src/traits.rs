@@ -208,7 +208,7 @@ impl<'a> Model<'a> {
     /// the engine's, `node`), else the recording's.
     fn node_info(&self, config: i64, node: i64) -> Option<Rv> {
         let Some(client) = &self.client else {
-            return self.recorded_node(config, node);
+            return self.recorded_node(config, node).cloned();
         };
         let n = client.nodes.get(&uid(node))?;
         let max = self.max_ranks(config, node);
@@ -361,11 +361,11 @@ impl<'a> Model<'a> {
             .map(|a| parsed(a))
     }
 
-    fn first(&self, call: &str) -> Option<Rv> {
-        self.recorded(call)?.first().cloned()
+    fn first(&self, call: &str) -> Option<&'static Rv> {
+        self.recorded(call)?.first()
     }
 
-    fn recorded_node(&self, config: i64, node: i64) -> Option<Rv> {
+    fn recorded_node(&self, config: i64, node: i64) -> Option<&'static Rv> {
         self.first(&format!("C_Traits.GetNodeInfo({config}, {node})"))
     }
 
@@ -405,10 +405,9 @@ impl<'a> Model<'a> {
     }
 
     fn tree_of(&self, config: i64, node: i64) -> Option<i64> {
-        self.nodes(config)
+        self.trees(config)
             .into_iter()
-            .find(|(_, n)| *n == node)
-            .map(|(t, _)| t)
+            .find(|&t| self.tree_nodes(t).contains(&node))
     }
 
     fn recorded_rank(&self, config: i64, node: i64) -> i64 {
@@ -695,15 +694,15 @@ impl<'a> Model<'a> {
         let (Some(currency), Some(remaining)) =
             (info.num("traitCurrencyID"), info.num("spentAmountRequired"))
         else {
-            return Some(info);
+            return Some(info.clone());
         };
         let Some(tree) = self.condition_tree(config, cond) else {
-            return Some(info);
+            return Some(info.clone());
         };
         let currency = currency as i64;
         let needed = remaining as i64 + self.spent(config, currency, Some(tree), false, true);
         let now = self.spent(config, currency, Some(tree), true, false);
-        Some(Self::still_to_spend(info, needed - now))
+        Some(Self::still_to_spend(info.clone(), needed - now))
     }
 
     /// A spending condition with `left` points still to spend: met at 0
@@ -862,7 +861,7 @@ impl<'a> Model<'a> {
         let shown = self
             .recorded_node(config, node)
             .filter(|_| !self.bare)
-            .unwrap_or_else(|| info.clone())
+            .unwrap_or(&info)
             .get("activeEntry")
             .and_then(|e| e.num("entryID"))
             .map(|e| e as i64)
@@ -1056,7 +1055,7 @@ pub fn player_config(vm: &Vm, config: f64) -> f64 {
         return config;
     }
     match m.first("C_ClassTalents.GetActiveConfigID()") {
-        Some(Rv::Num(own)) => own,
+        Some(Rv::Num(own)) => *own,
         _ => config,
     }
 }
@@ -1417,7 +1416,7 @@ fn commit_class_config(vm: &mut Vm, c: NativeCall) -> Ret {
         let Some(config) = model(vm)
             .first("C_ClassTalents.GetActiveConfigID()")
             .and_then(|v| match v {
-                Rv::Num(n) => Some(n as i64),
+                Rv::Num(n) => Some(*n as i64),
                 _ => None,
             })
         else {
