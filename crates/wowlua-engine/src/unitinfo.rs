@@ -558,13 +558,24 @@ fn get_raid_difficulty_id(vm: &mut Vm, _c: NativeCall) -> Ret {
     Ok(vec![Value::Num(id)])
 }
 
-/// `GetComboPoints(unit, target)`: none (recorded: 0 for the player and
-/// target; the engine keeps no combo points).
-/// Nothing to hide (the full probe: the player's 0 plain, whatever the
-/// target).
-fn get_combo_points(vm: &mut Vm, _c: NativeCall) -> Ret {
+/// `GetComboPoints(unit, target)`: the source's combo resource when it belongs
+/// to this target. Unit identity keeps aliases and pooled nameplates distinct.
+fn get_combo_points(vm: &mut Vm, c: NativeCall) -> Ret {
+    let source = units::unit_arg(vm, &c, 1);
+    let target = units::unit_arg(vm, &c, 2);
+    let points = match (source, target) {
+        (Some(source), Some(target))
+            if engine(vm).units.combo_targets.get(&source) == Some(&target) =>
+        {
+            engine(vm).units.list[source.0]
+                .power_of(4.0)
+                .map_or(0.0, |p| p.current)
+        }
+        _ => 0.0,
+    };
+    // Combo power is plain on Forever, including in combat (GetPowerTypeSecrecy(4)).
     engine_mut(vm).plain_results = true;
-    Ok(vec![Value::Num(0.0)])
+    Ok(vec![Value::Num(points)])
 }
 
 /// `GetShapeshiftFormCooldown(index)`: no cooldown: start 0, duration 0,
