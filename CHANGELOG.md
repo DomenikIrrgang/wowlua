@@ -2,6 +2,12 @@
 
 All notable changes to wowlua. Each minor version closes a milestone of the [roadmap](spec/roadmap.md).
 
+## Unreleased
+
+### Fixed
+
+- `frame_tree` (MCP and the debugger) no longer marks frames your addon's XML files make as Blizzard's (`"blizzard": true`). They had no place of creation, as only Lua-made frames had, so they passed for the client's own.
+
 ## 0.13.18 (2026-12-22)
 
 ### Changed
