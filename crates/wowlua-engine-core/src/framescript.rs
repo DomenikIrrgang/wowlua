@@ -17,6 +17,7 @@ use crate::widgets::{self, WidgetId};
 use crate::{engine, engine_mut};
 
 /// An event callback: for an event (and unit), of a frame or global.
+#[derive(Clone)]
 pub struct Callback {
     pub event: String,
     pub unit: Option<String>,

@@ -36,7 +36,7 @@ const TEXT_AFTER: f64 = 0.0;
 /// `Enum.PlayerInteractionType.Gossip`.
 const GOSSIP: f64 = 3.0;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Gossip {
     /// The NPCs' gossips: unit → the test's table.
     pub defined: std::collections::BTreeMap<usize, TableRef>,

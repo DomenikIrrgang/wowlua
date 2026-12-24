@@ -50,6 +50,7 @@ pub struct Point {
     pub y: f64,
 }
 
+#[derive(Clone)]
 pub struct Widget {
     /// The class whose methods it has (`Frame`, `Button`, `FontString`).
     pub class: String,
@@ -177,7 +178,7 @@ pub struct ChatLine {
 pub const CHAT_LOG_LINES: usize = 1000;
 
 /// The widgets, and each class's method table and metatable.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct World {
     pub widgets: Vec<Widget>,
     /// UIParent (made at install): the units the engine lays regions out
@@ -706,7 +707,7 @@ pub fn create(vm: &mut Vm, class: &str, name: Option<String>, parent: Option<Wid
         serial: 0,
         meta: None,
         env: None,
-        data: Box::new(id),
+        data: wowlua_vm::heap::HostData::new(id),
     });
     let _ = vm
         .heap
@@ -856,7 +857,7 @@ pub fn create(vm: &mut Vm, class: &str, name: Option<String>, parent: Option<Wid
             serial: 0,
             meta: Some(own),
             env: None,
-            data: Box::new(ScriptObject(id)),
+            data: wowlua_vm::heap::HostData::new(ScriptObject(id)),
         });
         keep(vm, Value::Userdata(ud));
         engine_mut(vm).world.widgets[id.0].object = Some(ud);
@@ -5356,6 +5357,7 @@ impl<'a> IntoIterator for &'a Cvars {
 /// A frame's drag under way (the mouse held on it, moving): the frame,
 /// what moves with the mouse (it, or for an overlay its parent, when it
 /// started moving), where that stood and where the mouse began.
+#[derive(Clone)]
 pub struct Dragging {
     pub frame: WidgetId,
     moved: Option<WidgetId>,

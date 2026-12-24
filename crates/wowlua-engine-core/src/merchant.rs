@@ -65,7 +65,7 @@ pub struct Sold {
     pub slot: usize,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Merchant {
     pub open: bool,
     pub items: Vec<Goods>,

@@ -32,6 +32,7 @@ pub enum Reaction {
     Friendly,
 }
 
+#[derive(Clone)]
 pub struct Unit {
     pub guid: String,
     /// The creature it is (its data's `npcID`): the 3D world shows it as
@@ -287,7 +288,7 @@ pub const PVP_MATCH: usize = 3;
 pub const MAP: usize = 4;
 pub const CHAT: usize = 5;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Units {
     /// The player's auto attack on (`PLAYER_ENTER_COMBAT`).
     pub auto_attack: bool,
@@ -2075,7 +2076,7 @@ pub fn handle(vm: &mut Vm, id: UnitId) -> Value {
         serial: 0,
         meta: None,
         env: None,
-        data: Box::new(id),
+        data: wowlua_vm::heap::HostData::new(id),
     });
     let _ = vm
         .heap

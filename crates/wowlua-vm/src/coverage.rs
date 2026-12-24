@@ -10,6 +10,7 @@ use std::rc::Rc;
 use crate::proto::{Op, Proto};
 
 /// One function's counts.
+#[derive(Clone)]
 pub struct ProtoCounts {
     pub proto: Rc<Proto>,
     /// Times each instruction ran.
@@ -22,8 +23,9 @@ pub struct ProtoCounts {
 }
 
 /// Which chunks (by name) coverage counts.
-pub type ChunkFilter = Box<dyn Fn(&[u8]) -> bool>;
+pub type ChunkFilter = Rc<dyn Fn(&[u8]) -> bool>;
 
+#[derive(Clone)]
 pub struct Coverage {
     pub protos: Vec<ProtoCounts>,
     by_ptr: HashMap<usize, usize>,

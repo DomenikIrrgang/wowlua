@@ -174,6 +174,19 @@ const CHANGED: &[&str] = &[
     ", 105977)",
     ", 110524)",
     ", 113569)",
+    // 71542: a druid's talent of two ranks instead of five with another
+    // spell, a warrior's of three instead of five, two of the hunter's
+    // nodes and one of the priest's gone
+    "GetDefinitionInfo(134397)",
+    ", 129593)",
+    ", 104933)",
+    "GetTreeNodes(1091)",
+    "GetTreeNodes(1114)",
+    ", 104982)",
+    ", 105003)",
+    ", 105865)",
+    ", 141192)",
+    ", 113570)",
 ];
 
 #[test]

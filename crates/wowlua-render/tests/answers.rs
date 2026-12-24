@@ -37,6 +37,13 @@ const NEWER: &[&str] = &[
     "GetSpellBaseCooldown(8820)",
     // and achievement 64283, no longer in them
     "C_AchievementInfo.IsValidAchievement(64283)",
+    // 71542's tables: Volley's ranks have a cooldown of 30 seconds,
+    "GetSpellBaseCooldown(14294)",
+    "GetSpellBaseCooldown(14295)",
+    "GetSpellBaseCooldown(1510)",
+    // and achievements 1043 and 1044 are no longer in them
+    "C_AchievementInfo.IsValidAchievement(1043)",
+    "C_AchievementInfo.IsValidAchievement(1044)",
 ];
 
 fn check(prefix: &str, at_least: usize) {
@@ -74,13 +81,13 @@ fn maps() {
 #[test]
 fn achievements() {
     for (prefix, at_least) in [
-        // (70755 dropped one of the 311 recorded)
-        ("GetAchievementInfo(", 310),
-        ("GetAchievementCategory(", 310),
+        // (70755 dropped one of the 311 recorded, 71542 two more)
+        ("GetAchievementInfo(", 308),
+        ("GetAchievementCategory(", 308),
         ("GetCategoryInfo(", 55),
         ("GetCategoryList(", 2),
         ("GetStatisticsCategoryList(", 2),
-        ("GetPreviousAchievement(", 310),
+        ("GetPreviousAchievement(", 308),
         ("GetNextAchievement(", 310),
         ("C_AchievementInfo.", 620),
         ("C_Traits.GetTraitCurrencyForAchievement(", 310),

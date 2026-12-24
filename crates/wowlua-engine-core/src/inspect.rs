@@ -32,7 +32,7 @@ const ITEMS_AFTER: f64 = 0.007;
 /// The inspect talent config's ID (`C_Traits.GetConfigInfo(-1)`).
 const INSPECT_CONFIG: f64 = -1.0;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Inspect {
     /// The units' data: unit → the test's table.
     pub data: BTreeMap<usize, TableRef>,

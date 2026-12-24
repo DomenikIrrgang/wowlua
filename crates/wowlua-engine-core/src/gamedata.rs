@@ -27,7 +27,7 @@ pub fn scanned_spell(vm: &mut Vm, id: i64) -> Option<TableRef> {
 }
 
 /// The defined spells and items: ID → the test's table.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct GameData {
     pub spells: HashMap<i64, TableRef>,
     pub items: HashMap<i64, TableRef>,

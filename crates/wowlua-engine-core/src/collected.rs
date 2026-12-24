@@ -70,7 +70,7 @@ pub struct Toy {
 }
 
 /// The collections a test set; `None`: as recorded.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Collected {
     /// By mount ID.
     pub mounts: Option<Vec<Mount>>,

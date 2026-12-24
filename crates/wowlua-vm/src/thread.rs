@@ -39,7 +39,7 @@ pub struct Frame {
     pub hook_pc: usize,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ThreadState {
     pub stack: Vec<crate::taint::Slot>,
     pub taint: crate::taint::TaintState,
@@ -87,6 +87,7 @@ impl ThreadState {
     }
 }
 
+#[derive(Clone)]
 pub struct Thread {
     pub status: Status,
     /// The state while this thread is not running.

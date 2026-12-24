@@ -158,7 +158,7 @@ impl Rv {
 }
 
 /// The ranks the engine keeps: by (config, node).
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Traits {
     /// Committed ranks set by the test or a commit (else the recording's).
     pub committed: BTreeMap<(i64, i64), i64>,

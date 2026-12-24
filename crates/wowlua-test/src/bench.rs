@@ -123,7 +123,7 @@ fn benches(
 /// A loaded test file, its `@beforeAll` hooks run.
 fn open(suite: &Suite, file: &TestFile) -> Result<Loaded, String> {
     natives::reset();
-    let mut state = load(suite, file, None).map_err(|e| to_sources(suite, &e))?;
+    let mut state = load(suite, file, None, None).map_err(|e| to_sources(suite, &e))?;
     let tests = state.tests;
     let job = start(&mut state.vm, tests, "beforeAll", None, None)?;
     if let Outcome::Fail { message, .. } = drive(&mut state.vm, tests, job) {

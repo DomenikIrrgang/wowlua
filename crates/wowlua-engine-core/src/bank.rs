@@ -35,7 +35,7 @@ const TAB_SLOTS: f64 = 48.0;
 /// The character's first bank tab's bag (`Enum.BagIndex.CharacterBankTab_1`).
 const FIRST_TAB: i64 = 6;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Bank {
     /// The bankers: unit → the test's table.
     pub bankers: BTreeMap<usize, TableRef>,
