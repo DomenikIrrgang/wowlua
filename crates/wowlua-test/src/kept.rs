@@ -66,7 +66,7 @@ impl<'a> Kept<'a> {
         setting: &Setting,
     ) -> Result<AddonLoaded, String> {
         if self.shared.0.as_ref() != Some(setting) {
-            return load_addon(suite, setting, None);
+            return load_addon(suite, setting, None, false);
         }
         if let Some((client, state)) = &self.client
             && let Some(copy) = copy(client)
@@ -74,7 +74,7 @@ impl<'a> Kept<'a> {
             natives::set_state(state.clone());
             return Ok(copy);
         }
-        let client = load_addon(suite, setting, None)?;
+        let client = load_addon(suite, setting, None, false)?;
         let state = natives::state();
         // (what the load took from the test file's snapshots or
         // screenshots is that file's alone)

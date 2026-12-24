@@ -578,7 +578,7 @@ fn load(
     reload: Option<&Reload>,
     kept: Option<&mut kept::Kept>,
 ) -> Result<Loaded, String> {
-    let (vm, tests, saved) = load_vm(suite, Some(file), reload, kept)?;
+    let (vm, tests, saved) = load_vm(suite, Some(file), reload, false, kept)?;
     Ok(Loaded {
         vm,
         tests: tests.ok_or("the test file does not import `wowlua:test`")?,
@@ -591,7 +591,7 @@ fn load(
 /// player logged in (a debug session of the addon, spec debugger §18.3).
 pub fn open_addon(suite: &Suite) -> Result<Vm, String> {
     natives::reset();
-    load_vm(suite, None, None, None)
+    load_vm(suite, None, None, true, None)
         .map(|(vm, _, _)| vm)
         .map_err(|e| to_sources(suite, &e))
 }
@@ -608,7 +608,8 @@ impl AddonSession {
     /// The addon loaded as the client loads it, the player logged in.
     pub fn open(suite: &Suite) -> Result<AddonSession, String> {
         natives::reset();
-        let (vm, _, saved) = load_vm(suite, None, None, None).map_err(|e| to_sources(suite, &e))?;
+        let (vm, _, saved) =
+            load_vm(suite, None, None, true, None).map_err(|e| to_sources(suite, &e))?;
         Ok(AddonSession {
             vm,
             saved,
@@ -634,7 +635,7 @@ impl AddonSession {
         };
         natives::keep_saved(saved);
         let (vm, _, names) =
-            load_vm(suite, None, Some(&reload), None).map_err(|e| to_sources(suite, &e))?;
+            load_vm(suite, None, Some(&reload), true, None).map_err(|e| to_sources(suite, &e))?;
         self.vm = vm;
         self.saved = names;
         self.reloads += 1;
@@ -728,7 +729,7 @@ pub fn chunk_file_mapper(suite: &Suite) -> ChunkMapper {
 
 /// What a test run sends on as it happens: printed lines and errors
 /// that reached the error handler (a debug session's console).
-pub use natives::{Output, set_tee};
+pub use natives::{Output, set_tee, unread_errors};
 
 /// The screen of the world profile a load applies (the file's, the
 /// given one, the suite's), when it has a `screen` part (decision T482).
@@ -813,10 +814,12 @@ struct AddonLoaded {
 
 /// A VM loaded for `file` (or the addon alone), with `wowlua:test`'s
 /// registry when a test file loaded, and the variables the TOC saves.
+/// `session`: a debug session of the addon (see [`load_addon`]).
 fn load_vm(
     suite: &Suite,
     file: Option<&TestFile>,
     reload: Option<&Reload>,
+    session: bool,
     kept: Option<&mut kept::Kept>,
 ) -> Result<(Vm, Option<TableRef>, Vec<String>), String> {
     let source = file
@@ -825,7 +828,7 @@ fn load_vm(
     let setting = Setting::of(suite, &source)?;
     let addon = match kept {
         Some(kept) => kept.addon(suite, &setting)?,
-        None => load_addon(suite, &setting, reload)?,
+        None => load_addon(suite, &setting, reload, session)?,
     };
     load_test_file(suite, file, &setting, addon)
 }
@@ -833,12 +836,17 @@ fn load_vm(
 /// The client as far as every test file of the same [`Setting`] shares it:
 /// Blizzard's UI code, the world profile, the mocks, the other addons, the
 /// addon and the login (decision T673), unless the file logs in itself.
+/// `session`: a debug session of the addon. For a plain addon (one
+/// [`runs::unbuilt`]) an error loading the addons is then reported and the
+/// rest loads, as in the client; otherwise it fails the load.
 fn load_addon(
     suite: &Suite,
     setting: &Setting,
     reload: Option<&Reload>,
+    session: bool,
 ) -> Result<AddonLoaded, String> {
     let build = suite.build;
+    let session = session && build.build_id == runs::UNBUILT;
     let dir = &build.dir;
     let name = build.addon_name.clone();
     let mut vm = Vm::wow();
@@ -925,6 +933,13 @@ fn load_addon(
         .map(|f| f.path.replace('\\', "/"))
         .collect();
     let mut loaded: HashSet<String> = HashSet::new();
+    // (the addons' own errors, in a session: told, and the loading goes on)
+    let told = |vm: &mut Vm, from: usize| {
+        let errors = &wowlua_engine::engine(vm).world.ui.errors;
+        for e in errors.iter().skip(from) {
+            natives::load_error(to_sources(suite, e));
+        }
+    };
     // The TOC's files up to the runtime (locale files come first), then
     // the mocks (with what they import), then the rest of the addon.
     if let Some(runtime) = listed.iter().position(|p| p == "wowlua/runtime.lua") {
@@ -955,11 +970,15 @@ fn load_addon(
         saved.extend(addon.saved.iter().cloned());
         let before = errors_before(&vm);
         load_other_addon(&mut vm, &addon)?;
-        check(
-            &mut vm,
-            before,
-            &format!("loading the addon {}", addon.name),
-        )?;
+        if session {
+            told(&mut vm, before);
+        } else {
+            check(
+                &mut vm,
+                before,
+                &format!("loading the addon {}", addon.name),
+            )?;
+        }
     }
     // The addon itself, known to the addon functions as its TOC says.
     let own = wowlua_engine::ui::read_user_toc(&suite.flavor, &name, dir, &dir.join(&toc))?;
@@ -969,7 +988,11 @@ fn load_addon(
         wowlua_engine::ui::load_user_addon(vm, dir, &dir.join(&toc), &name, table, &loaded)
     });
     loaded.extend(listed);
-    check(&mut vm, before, "loading the addon")?;
+    if session {
+        told(&mut vm, before);
+    } else {
+        check(&mut vm, before, "loading the addon")?;
+    }
     if !setting.manual {
         natives::login(&mut vm, &name);
     }

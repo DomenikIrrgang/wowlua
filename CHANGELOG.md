@@ -2,6 +2,13 @@
 
 All notable changes to wowlua. Each minor version closes a milestone of the [roadmap](spec/roadmap.md).
 
+## Unreleased
+
+### New
+
+- **Plain addons as they are**: `wowlua mcp`, `wowlua debug`, `wowlua check`, `wowlua test` and `wowlua screenshot` in an addon folder without `wowlua.json` load its own files from where they are, as the game does: errors and `debugstack` name `Interface/AddOns/<AddOn>/Core.lua`, `GetAddOnMetadata` answers the TOC's version, and nothing is written in the folder. Edit a file and `/reload` to see it. A file that doesn't load is reported and the next files load on, as in the game.
+- `wowlua screenshot` without a test file shoots your addon a second after logging in.
+
 ## 0.13.18 (2026-12-22)
 
 ### Changed

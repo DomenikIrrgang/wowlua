@@ -20,9 +20,13 @@ Your addon needs no setup for it. An addon without `wowlua.json`, just its
 TOC and files, is adopted in memory the way [`wowlua init`](adopting.md)
 would adopt it, without writing anything in its folder: the agent works on
 your files where they are, with the libraries you have in `libs/`, over
-Blizzard's UI as in the game. Its builds go to wowlua's own folder
-(`~/.wowlua/adopted/`). In a folder without an addon the server still
-starts, and its tools tell the agent why there is nothing to run.
+Blizzard's UI as in the game. Nothing is built: the game loads your own
+files, so errors name them as the game does, and after an edit a `/reload`
+shows it. A file that doesn't load is reported and the rest loads, as in
+the game. `wowlua check`, `wowlua test`, `wowlua debug` and
+`wowlua screenshot` take such a folder too. In a folder without an addon
+the server still starts, and its tools tell the agent why there is nothing
+to run.
 
 Any other MCP client runs the same command. In a client configured with JSON,
 the server entry looks like this:

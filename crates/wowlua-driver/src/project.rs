@@ -86,6 +86,9 @@ pub struct Project {
     pub bundled: bool,
     /// `--features` and `--no-default-features` (spec Manifest §9.6).
     pub features: FeatureSelection,
+    /// A plain addon (a TOC, no `wowlua.json`) adopted in memory: the game
+    /// loads its own files from its folder, as the client does, unbuilt.
+    pub adopted: bool,
 }
 
 /// The features a command selects: the manifest's `default` ones unless
@@ -612,6 +615,7 @@ pub fn checking_consumer(
         selected: true,
         bundled: false,
         features: FeatureSelection::default(),
+        adopted: false,
     })
 }
 
@@ -689,6 +693,7 @@ pub fn standalone_project(
         selected: true,
         bundled: false,
         features: FeatureSelection::default(),
+        adopted: false,
     })
 }
 
@@ -766,7 +771,10 @@ fn adopted_project(session: &mut Session, options: &LoadOptions, root: &Path) ->
         ..options.clone()
     };
     let path = root.join(wowlua_manifest::MANIFEST_FILE);
-    load_single_text(session, &options, &path, manifest.to_string(), Some(pinned))
+    let mut project =
+        load_single_text(session, &options, &path, manifest.to_string(), Some(pinned))?;
+    project.adopted = true;
+    Some(project)
 }
 
 /// A package outside any workspace.
@@ -838,6 +846,7 @@ fn load_single_text(
         selected: true,
         bundled: false,
         features: FeatureSelection::default(),
+        adopted: false,
     })
 }
 
@@ -1161,6 +1170,7 @@ fn load_workspace(
             selected: selected.contains(&i),
             bundled: bundled.contains(&i),
             features: FeatureSelection::default(),
+            adopted: false,
         });
     }
     Some(projects)

@@ -4021,6 +4021,7 @@ dependencies = [
  "tempfile",
  "wowlua-api",
  "wowlua-casc",
+ "wowlua-diagnostics",
  "wowlua-driver",
  "wowlua-engine",
  "wowlua-flavors",

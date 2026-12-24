@@ -36,7 +36,10 @@ pub fn command(
     global: &crate::GlobalArgs,
     args: &crate::ScreenshotArgs,
 ) -> bool {
-    let file = args.file.to_string_lossy().replace('\\', "/");
+    let Some(file) = &args.file else {
+        return logged_in(out, global, args);
+    };
+    let file = file.to_string_lossy().replace('\\', "/");
     let written: Arc<Mutex<Vec<String>>> = Arc::default();
     let errors: Arc<Mutex<Vec<String>>> = Arc::default();
     let r = crate::commands::with_suite(out, global, args.flavor.as_deref(), None, &mut |suite| {
@@ -143,4 +146,58 @@ pub fn command(
         eprintln!("error: {e}");
     }
     errs.is_empty() && written.lock().is_ok_and(|w| !w.is_empty())
+}
+
+/// `wowlua screenshot` without a test file: the addon loaded as the client
+/// loads it, logged in, a second of frames run, then the screen or a frame.
+/// Errors while it loads are printed, as the client shows them, and do not
+/// stop it.
+fn logged_in(
+    out: &crate::output::Output,
+    global: &crate::GlobalArgs,
+    args: &crate::ScreenshotArgs,
+) -> bool {
+    let mut result: Result<String, String> = Err("no screenshot".into());
+    let r = crate::commands::with_suite(out, global, args.flavor.as_deref(), None, &mut |suite| {
+        let Some(camera) = suite.camera.clone() else {
+            result = Err("this build draws no screenshots".into());
+            return;
+        };
+        suite.world = args.world;
+        result = (|| {
+            let mut vm = wowlua_test::open_addon(suite)?;
+            for e in wowlua_test::unread_errors() {
+                eprintln!("error: {e}");
+            }
+            wowlua_engine::clock::advance_frames(&mut vm, 60, 1000.0 / 60.0);
+            for e in wowlua_test::unread_errors() {
+                eprintln!("error: {e}");
+            }
+            let id = match &args.frame {
+                Some(f) => Some(
+                    wowlua_debug::ui::widget_named(&mut vm, f)
+                        .ok_or_else(|| format!("no frame {f}"))?,
+                ),
+                None => None,
+            };
+            let png = camera.shoot(&mut vm, id, args.scale.unwrap_or(1.0))?;
+            std::fs::write(&args.output, png)
+                .map_err(|e| format!("{}: {e}", args.output.display()))?;
+            Ok(args.output.display().to_string())
+        })();
+    });
+    if let Err(e) = r {
+        eprintln!("error: {e}");
+        return false;
+    }
+    match result {
+        Ok(path) => {
+            out.status("Wrote", path);
+            true
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            false
+        }
+    }
 }

@@ -94,6 +94,16 @@ pub fn build(
     jobs: wowlua_driver::parallel::Jobs,
     show: &mut dyn FnMut(&mut Session),
 ) -> Option<(BuildOutput, Vec<String>)> {
+    if project.adopted {
+        return match unbuilt(project, &flavors, profile) {
+            Ok(b) => Some((b, Vec::new())),
+            Err(e) => {
+                session.push(wowlua_diagnostics::Diagnostic::plain_error(e));
+                show(session);
+                None
+            }
+        };
+    }
     let mut left_out: Vec<String> = Vec::new();
     loop {
         let request = BuildRequest {
@@ -127,6 +137,92 @@ pub fn build(
         }
         return build.map(|b| (b, left_out));
     }
+}
+
+/// The `build_id` of an [`unbuilt`] addon.
+pub const UNBUILT: &str = "unbuilt";
+
+/// A plain addon as the client has it (decision 4.3 of the workbench
+/// plan): its own folder, files and TOCs, nothing compiled, moved or
+/// rewritten, so paths, `debugstack` and `GetAddOnMetadata` are the ones the
+/// game shows. A file the client cannot load is its error at load time.
+pub fn unbuilt(
+    project: &Project,
+    flavors: &[String],
+    profile: &str,
+) -> Result<BuildOutput, String> {
+    use std::collections::BTreeMap;
+    use wowlua_driver::build::Content;
+    let dir = project.root().to_path_buf();
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("{}: not an addon folder", dir.display()))?;
+    let clients = &wowlua_flavors::table().clients;
+    let mut tocs = Vec::new();
+    let mut files: BTreeMap<String, Content> = BTreeMap::new();
+    let mut version = String::new();
+    let entries = wowlua_host::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for path in entries {
+        let Some(file) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            continue;
+        };
+        let lower = file.to_ascii_lowercase();
+        let Some(stem) = lower.strip_suffix(".toc") else {
+            continue;
+        };
+        if !wowlua_host::is_file(&path) {
+            continue;
+        }
+        let content =
+            wowlua_host::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let parsed = wowlua_toc::parse(&content);
+        if version.is_empty() {
+            version = parsed.get("Version").unwrap_or_default().trim().to_string();
+        }
+        for listed in &parsed.files {
+            let rel = listed.path.replace('\\', "/");
+            files
+                .entry(rel.clone())
+                .or_insert_with(|| Content::Copy(dir.join(&rel)));
+        }
+        // (the flavors whose client reads this TOC: by its suffix, or all)
+        let served: Vec<String> = flavors
+            .iter()
+            .filter(|f| {
+                let suffixes = clients
+                    .iter()
+                    .find(|c| &c.flavor == *f)
+                    .map(|c| c.suffixes.clone())
+                    .unwrap_or_default();
+                stem == name.to_ascii_lowercase()
+                    || suffixes
+                        .iter()
+                        .any(|x| stem == format!("{}{}", name, x).to_ascii_lowercase())
+            })
+            .cloned()
+            .collect();
+        files.insert(file.clone(), Content::Copy(path.clone()));
+        tocs.push(wowlua_toc::TocFile {
+            name: file,
+            flavors: served,
+            content,
+        });
+    }
+    if tocs.is_empty() {
+        return Err(format!("{}: no TOC file", dir.display()));
+    }
+    Ok(BuildOutput {
+        addon_name: name,
+        dir,
+        profile: profile.to_string(),
+        flavors: flavors.to_vec(),
+        version,
+        build_id: UNBUILT.into(),
+        tocs,
+        files,
+        tests: Vec::new(),
+    })
 }
 
 /// The test files left out of a run because they do not compile: a failed
