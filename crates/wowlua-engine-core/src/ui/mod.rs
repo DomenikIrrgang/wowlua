@@ -743,6 +743,8 @@ pub struct UserAddon {
     pub on_demand: bool,
     /// `SavedVariables` and `SavedVariablesPerCharacter`.
     pub saved: Vec<String>,
+    /// `LoadSavedVariablesFirst: 1`: they load before its files.
+    pub saved_first: bool,
     /// The client loads it in this game (`AllowLoadGameType`,
     /// `ExcludeLoadGameType`, `AllowLoad`).
     pub allowed: bool,
@@ -822,6 +824,9 @@ pub fn read_user_toc(
         deps: list(&["Dep", "Dependencies", "RequiredDep", "RequiredDeps"]),
         on_demand: directive(&parsed, &t, "LoadOnDemand").iter().any(|v| on(v)),
         saved: list(&["SavedVariables", "SavedVariablesPerCharacter"]),
+        saved_first: directive(&parsed, &t, "LoadSavedVariablesFirst")
+            .iter()
+            .any(|v| on(v)),
         allowed,
         metadata,
         name,

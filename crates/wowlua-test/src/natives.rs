@@ -27,8 +27,10 @@ pub(crate) struct State {
     /// read (`mock.refusals()`, `toBeBlocked`) or the runner reported.
     refusals_read: usize,
     addon: String,
-    /// The SavedVariables a reload keeps, set at the next login.
-    saved: Option<Vec<(String, crate::saved::Saved)>>,
+    /// The SavedVariables a reload keeps, for the next load.
+    saved: Vec<(String, crate::saved::Saved)>,
+    /// The next login is a reload's.
+    reloading: bool,
     has_bindings: bool,
     /// See [`used_file`].
     pub(crate) used_file: bool,
@@ -258,27 +260,40 @@ fn secret(vm: &mut Vm, c: NativeCall) -> Ret {
     Ok(vec![vm.secret_wrap(v)])
 }
 
-/// The client's login: `ADDON_LOADED` for the addon, `PLAYER_LOGIN`,
-/// `PLAYER_ENTERING_WORLD` (an initial login).
-/// The SavedVariables the next login sets (after `mock.reloadUI`).
+/// A reload begins (`mock.reloadUI`): the SavedVariables the next load
+/// finds, its login a reload's.
 pub fn keep_saved(saved: Vec<(String, crate::saved::Saved)>) {
-    STATE.with(|s| s.borrow_mut().saved = Some(saved));
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.saved = saved;
+        s.reloading = true;
+    });
 }
 
-/// Forgets SavedVariables no login took.
+/// The SavedVariables a reload kept, for its load.
+pub fn take_saved() -> Vec<(String, crate::saved::Saved)> {
+    STATE.with(|s| std::mem::take(&mut s.borrow_mut().saved))
+}
+
+/// Forgets a reload that never logged in.
 pub fn drop_saved() {
-    STATE.with(|s| s.borrow_mut().saved = None);
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        s.saved.clear();
+        s.reloading = false;
+    });
 }
 
-/// Logging in: the SavedVariables a reload kept set before `ADDON_LOADED`,
-/// then the client's login (`wowlua_engine::login`).
+/// Logging in: the SavedVariables not loaded yet (a reload's, in a file
+/// that logs in itself: over what it prepared), then the client's login
+/// (`wowlua_engine::login`): `ADDON_LOADED` for the addon, `PLAYER_LOGIN`,
+/// `PLAYER_ENTERING_WORLD`.
 pub fn login(vm: &mut Vm, addon: &str) {
-    let saved = STATE.with(|s| s.borrow_mut().saved.take());
-    let reloading = saved.is_some();
-    if let Some(saved) = &saved {
-        crate::saved::restore(vm, saved);
-    }
-    let has_bindings = STATE.with(|s| s.borrow().has_bindings);
+    wowlua_engine::bindings::load_startup_saved(vm);
+    let (reloading, has_bindings) = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        (std::mem::take(&mut s.reloading), s.has_bindings)
+    });
     wowlua_engine::login::login(vm, addon, has_bindings, reloading);
 }
 

@@ -897,16 +897,33 @@ fn load_addon(
     }
     wowlua_engine::widgets::keep(&mut vm, Value::Table(ns));
     let table = Value::Table(ns);
-    // The world profile, before the addon (decision T213).
-    let named = setting.profile.clone();
-    if let (None, Some(text)) = (&named, &suite.profile_text) {
-        profile::apply_text(&mut vm, controls, text, "given")?;
-    } else if let Some(name) = named.or_else(|| suite.profile.clone()) {
-        let (text, label) = profile::named(&suite.root, &suite.flavor, &name)?;
-        profile::apply_text(&mut vm, controls, &text, &label)?;
-    } else if let Some(text) = profile::default_for(&suite.flavor) {
-        profile::apply_text(&mut vm, controls, text, "of the fresh character")?;
+    // The addon as its TOC says, the other addons (`test.addons`), and the
+    // variables they save.
+    let toc = toc_path(build, &suite.flavor).ok_or("the build has no TOC file")?;
+    let own = wowlua_engine::ui::read_user_toc(&suite.flavor, &name, dir, &dir.join(&toc))?;
+    let others = other_addons(suite)?;
+    let mut saved: Vec<String> = Vec::new();
+    for variable in own.saved.iter().chain(others.iter().flat_map(|a| &a.saved)) {
+        if !saved.contains(variable) {
+            saved.push(variable.clone());
+        }
     }
+    // The world profile, before the addon (decision T213). The saved
+    // variables it and the mocks give are on disk until their addon loads
+    // them.
+    let named = setting.profile.clone();
+    saved::on_disk(&mut vm, &saved, |vm| {
+        if let (None, Some(text)) = (&named, &suite.profile_text) {
+            profile::apply_text(vm, controls, text, "given")
+        } else if let Some(name) = named.or_else(|| suite.profile.clone()) {
+            let (text, label) = profile::named(&suite.root, &suite.flavor, &name)?;
+            profile::apply_text(vm, controls, &text, &label)
+        } else if let Some(text) = profile::default_for(&suite.flavor) {
+            profile::apply_text(vm, controls, text, "of the fresh character")
+        } else {
+            Ok(())
+        }
+    })?;
     // The screen's UI scale over the world's recorded CVars (decision T603).
     wowlua_engine::keep_screen(&mut vm, screen);
 
@@ -916,15 +933,20 @@ fn load_addon(
     if wowlua_host::exists(&bindings) {
         wowlua_engine::bindings::load_bindings_xml(&mut vm, &bindings, Some(&name))?;
     }
-    let toc = toc_path(build, &suite.flavor).ok_or("the build has no TOC file")?;
     let toc_text = wowlua_host::read_to_string(dir.join(&toc)).map_err(|e| e.to_string())?;
-    let mut saved = saved::names(&wowlua_toc::parse(&toc_text));
     let listed: Vec<String> = wowlua_toc::parse(&toc_text)
         .files
         .iter()
         .map(|f| f.path.replace('\\', "/"))
         .collect();
     let mut loaded: HashSet<String> = HashSet::new();
+    let kept = reload.map(|_| natives::take_saved());
+    if own.saved_first {
+        if let Some(kept) = &kept {
+            saved::restore(&mut vm, &saved, kept);
+        }
+        wowlua_engine::bindings::load_saved(&mut vm, &name, &own.saved);
+    }
     // The TOC's files up to the runtime (locale files come first), then
     // the mocks (with what they import), then the rest of the addon.
     if let Some(runtime) = listed.iter().position(|p| p == "wowlua/runtime.lua") {
@@ -942,19 +964,44 @@ fn load_addon(
         let mut order = Vec::new();
         closure(build, &mock.path, &mut order);
         for path in order {
-            if loaded.insert(path.to_string()) {
-                named_as_client(&mut vm, build, |vm| {
+            if !loaded.insert(path.to_string()) {
+                continue;
+            }
+            let load = |vm: &mut Vm| {
+                named_as_client(vm, build, |vm| {
                     wowlua_engine::ui::load_user_file(vm, dir, path, &name, table)
-                });
+                })
+            };
+            // (a file of the addon a mock imports is the addon's)
+            if listed.iter().any(|p| p == path) {
+                load(&mut vm);
+                continue;
+            }
+            saved::on_disk(&mut vm, &saved, load);
+            if own.saved_first && kept.is_none() {
+                wowlua_engine::bindings::load_saved(&mut vm, &name, &own.saved);
             }
         }
     }
     check(&mut vm, before, "loading the mocks")?;
+    // After a reload, what the last session saved instead (the addon's own
+    // are loaded already with `LoadSavedVariablesFirst`).
+    if let Some(kept) = &kept {
+        saved::restore(&mut vm, &saved, kept);
+        if own.saved_first {
+            for variable in &own.saved {
+                wowlua_engine::bindings::put_saved(&mut vm, variable, Value::Nil);
+            }
+        }
+    }
+    // A file that logs in itself prepares the saved variables before it
+    // does: a reload's load at that login, over what the file prepared
+    // again.
+    let at_login = setting.manual && kept.is_some();
     // The other addons (`test.addons`), as the client loads them first.
-    for addon in other_addons(suite)? {
-        saved.extend(addon.saved.iter().cloned());
+    for addon in others {
         let before = errors_before(&vm);
-        load_other_addon(&mut vm, &addon)?;
+        load_other_addon(&mut vm, &addon, at_login)?;
         check(
             &mut vm,
             before,
@@ -962,7 +1009,6 @@ fn load_addon(
         )?;
     }
     // The addon itself, known to the addon functions as its TOC says.
-    let own = wowlua_engine::ui::read_user_toc(&suite.flavor, &name, dir, &dir.join(&toc))?;
     wowlua_engine::bindings::add_own_addon(&mut vm, &own, table, wowlua_host::exists(&bindings));
     let before = errors_before(&vm);
     named_as_client(&mut vm, build, |vm| {
@@ -970,6 +1016,9 @@ fn load_addon(
     });
     loaded.extend(listed);
     check(&mut vm, before, "loading the addon")?;
+    if !at_login {
+        wowlua_engine::bindings::load_saved(&mut vm, &name, &own.saved);
+    }
     if !setting.manual {
         natives::login(&mut vm, &name);
     }
@@ -1068,8 +1117,13 @@ fn other_addons(suite: &Suite) -> Result<Vec<wowlua_engine::ui::UserAddon>, Stri
 
 /// One of the `test.addons`, known to the client with its own addon table:
 /// its `Bindings.xml` read, then its files (unless on demand), after the
-/// Blizzard addons it depends on.
-fn load_other_addon(vm: &mut Vm, addon: &wowlua_engine::ui::UserAddon) -> Result<(), String> {
+/// Blizzard addons it depends on, then its saved variables (`at_login`:
+/// the login loads them).
+fn load_other_addon(
+    vm: &mut Vm,
+    addon: &wowlua_engine::ui::UserAddon,
+    at_login: bool,
+) -> Result<(), String> {
     let table = Value::Table(vm.new_table());
     let bindings = addon.dir.join("Bindings.xml");
     if wowlua_host::exists(&bindings) {
@@ -1082,7 +1136,13 @@ fn load_other_addon(vm: &mut Vm, addon: &wowlua_engine::ui::UserAddon) -> Result
     for dep in &addon.deps {
         wowlua_engine::ui::load_addon(vm, dep);
     }
+    if addon.saved_first {
+        wowlua_engine::bindings::load_saved(vm, &addon.name, &addon.saved);
+    }
     wowlua_engine::ui::load_other_user_addon(vm, &addon.dir, &addon.toc, &addon.name, table);
+    if !at_login {
+        wowlua_engine::bindings::load_saved(vm, &addon.name, &addon.saved);
+    }
     Ok(())
 }
 

@@ -2038,6 +2038,247 @@ end
     assert!(out.contains("2 passed, 0 failed"), "{out}");
 }
 
+/// A project whose file and whose other addons' files (`Early`, loaded
+/// first, and `Lazy`, on demand) say what their saved variable was while
+/// they ran, set it as addons do (`DB = DB or {}`) and keep that table.
+fn saved_variables_project(own: &str, tests: &[(&str, &str)]) -> tempfile::TempDir {
+    let file = |db: &str| {
+        format!(
+            "AtLoad = AtLoad or {{}}\nAtLoad.{db} = type({db})\n{db} = {db} or {{}}\n{db}.attached = true\n"
+        )
+    };
+    let toc = |name: &str, more: &str| {
+        format!("## Title: {name}\n## SavedVariables: {name}DB\n{more}main.lua\n")
+    };
+    let main = r#"const G = _G :: any
+G.AtLoad = G.AtLoad ?? {}
+G.AtLoad.DemoDB = type(G.DemoDB)
+G.AtLoad.EarlyInDemo = G.EarlyDB and G.EarlyDB.fromDisk
+G.DemoDB = G.DemoDB ?? {}
+G.DemoDB.attached = true
+local f = CreateFrame("Frame")
+f:RegisterEvent("ADDON_LOADED")
+f:SetScript("OnEvent", function(_, _, name: string)
+    G.AtLoaded = G.AtLoaded ?? {}
+    G.AtLoaded[name] = G[name .. "DB"].fromDisk
+end)
+"#;
+    let (early, lazy) = (file("EarlyDB"), file("LazyDB"));
+    let early_toc = toc("Early", "");
+    let lazy_toc = toc("Lazy", "## LoadOnDemand: 1\n");
+    let mut files = vec![
+        ("src/main.wowlua", main),
+        ("addons/Early/Early.toc", early_toc.as_str()),
+        ("addons/Early/main.lua", early.as_str()),
+        ("addons/Lazy/Lazy.toc", lazy_toc.as_str()),
+        ("addons/Lazy/main.lua", lazy.as_str()),
+        (
+            "tests/profiles/saved.json",
+            r#"{ "savedVariables": { "DemoDB": { "fromDisk": "demo" }, "EarlyDB": { "fromDisk": "early" }, "LazyDB": { "fromDisk": "lazy" }, "NobodysDB": { "fromDisk": "nobody" } } }"#,
+        ),
+    ];
+    files.extend_from_slice(tests);
+    let dir = project(r#""standard": {}"#, &files);
+    let path = dir.path().join("wowlua.json");
+    let manifest = fs::read_to_string(&path).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    json["test"] = serde_json::json!({ "addons": ["addons/Early", "addons/Lazy"] });
+    let own: serde_json::Value = serde_json::from_str(own).unwrap();
+    for (key, value) in own.as_object().unwrap() {
+        json["addon"][key] = value.clone();
+    }
+    fs::write(path, json.to_string()).unwrap();
+    dir
+}
+
+/// Saved variables load as in the client (wowlua#324): each addon's once
+/// its files have run, over what they set, before its `ADDON_LOADED` and
+/// the next addon's files; a load-on-demand addon's when it loads. After a
+/// reload too, the ones an addon cleared or never loaded included.
+#[test]
+fn saved_variables_load_after_the_files() {
+    let dir = saved_variables_project(
+        r#"{ "saved-variables": ["DemoDB"] }"#,
+        &[
+            (
+                "tests/saved.test.wowlua",
+                r#"import test, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+config({ profile = "saved" })
+const G = _G :: any
+
+@test("the client's order")
+local function order()
+    expect(G.AtLoad.DemoDB).toBe("nil")
+    expect(G.AtLoad.EarlyDB).toBe("nil")
+    -- The addon before is loaded by then, its saved variables with it.
+    expect(G.AtLoad.EarlyInDemo).toBe("early")
+    expect(G.AtLoaded).toEqual({ Early = "early", Demo = "demo" })
+    -- The files' tables were replaced.
+    expect(G.DemoDB).toEqual({ fromDisk = "demo" })
+    expect(G.EarlyDB).toEqual({ fromDisk = "early" })
+    expect(select(2, issecurevariable(_G, "DemoDB"))).toBe("Demo")
+    -- A global no addon saves is there as given.
+    expect(G.NobodysDB.fromDisk).toBe("nobody")
+end
+
+@test("on demand")
+local function onDemand()
+    expect(G.LazyDB).toBeNil()
+    expect(C_AddOns.LoadAddOn("Lazy")).toBe(true)
+    expect(G.AtLoad.LazyDB).toBe("nil")
+    expect(G.AtLoaded.Lazy).toBe("lazy")
+    expect(G.LazyDB).toEqual({ fromDisk = "lazy" })
+end
+
+@test("after a reload")
+local function reloaded()
+    if mock.reloads() == 0 then
+        G.DemoDB.fromDisk = "kept"
+        G.EarlyDB = nil
+        mock.reloadUI()
+    end
+    expect(G.AtLoad.DemoDB).toBe("nil")
+    expect(G.AtLoaded.Demo).toBe("kept")
+    expect(G.DemoDB).toEqual({ fromDisk = "kept" })
+    -- Cleared: nothing on disk, the file's own table stays.
+    expect(G.EarlyDB).toEqual({ attached = true })
+    if mock.reloads() == 1 then
+        mock.reloadUI()
+    end
+    -- Not loaded in two sessions: still on disk.
+    expect(G.LazyDB).toBeNil()
+    expect(C_AddOns.LoadAddOn("Lazy")).toBe(true)
+    expect(G.LazyDB).toEqual({ fromDisk = "lazy" })
+end
+"#,
+            ),
+            (
+                "tests/plain.test.wowlua",
+                r#"import test, expect from "wowlua:test"
+const G = _G :: any
+
+@test("a first login keeps what the files set")
+local function first()
+    expect(G.DemoDB).toEqual({ attached = true })
+    expect(G.EarlyDB).toEqual({ attached = true })
+end
+"#,
+            ),
+            (
+                "tests/manual.test.wowlua",
+                r#"import test, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+config({ lifecycle = "manual" })
+const G = _G :: any
+
+@test("a file that logs in itself prepares them")
+local function prepares()
+    G.DemoDB = { fromDisk = "prepared" }
+    mock.login()
+    if mock.reloads() == 0 then
+        expect(G.AtLoaded.Demo).toBe("prepared")
+        G.DemoDB.fromDisk = "kept"
+        mock.reloadUI()
+    end
+    expect(G.AtLoaded.Demo).toBe("kept")
+    expect(G.DemoDB.fromDisk).toBe("kept")
+end
+"#,
+            ),
+        ],
+    );
+    let (ok, out) = test(dir.path(), &[]);
+    assert!(ok, "{out}");
+    assert!(out.contains("5 passed, 0 failed"), "{out}");
+}
+
+/// What a project mock gives a saved variable is on disk as well: it sees
+/// the profile's, and a file of the addon it imports does not.
+#[test]
+fn mocks_give_saved_variables() {
+    let dir = saved_variables_project(
+        r#"{ "saved-variables": ["DemoDB"] }"#,
+        &[
+            (
+                "src/early.wowlua",
+                "const G = _G :: any\nG.EarlyFile = type(G.DemoDB)\nexport const answer = 42\n",
+            ),
+            (
+                "tests/mocks/saved.wowlua",
+                r#"import answer from "/early"
+const G = _G :: any
+G.DemoDB.answer = answer
+G.EarlyDB = { fromDisk = "mock" }
+"#,
+            ),
+            (
+                "tests/saved.test.wowlua",
+                r#"import test, expect, config from "wowlua:test"
+config({ profile = "saved" })
+const G = _G :: any
+
+@test("the mocks' are on disk")
+local function given()
+    expect(G.EarlyFile).toBe("nil")
+    expect(G.AtLoad.DemoDB).toBe("nil")
+    expect(G.AtLoad.EarlyDB).toBe("nil")
+    expect(G.DemoDB).toEqual({ fromDisk = "demo", answer = 42 })
+    expect(G.EarlyDB).toEqual({ fromDisk = "mock" })
+end
+"#,
+            ),
+        ],
+    );
+    let (ok, out) = test(dir.path(), &[]);
+    assert!(ok, "{out}");
+    assert!(out.contains("1 passed, 0 failed"), "{out}");
+}
+
+/// `addon.load-saved-variables-first` (`## LoadSavedVariablesFirst: 1`):
+/// they are there while the addon's files run, after a reload too.
+#[test]
+fn saved_variables_load_first() {
+    let dir = saved_variables_project(
+        r#"{ "saved-variables": ["DemoDB"], "load-saved-variables-first": true }"#,
+        &[(
+            "tests/saved.test.wowlua",
+            r#"import test, expect, config from "wowlua:test"
+import * as mock from "wowlua:mock"
+config({ profile = "saved" })
+const G = _G :: any
+
+@test("before the files")
+local function first()
+    if mock.reloads() == 0 then
+        expect(G.DemoDB).toEqual({ fromDisk = "demo", attached = true })
+        G.DemoDB = { fromDisk = "kept" }
+        mock.reloadUI()
+    end
+    expect(G.AtLoad.DemoDB).toBe("table")
+    expect(G.AtLoaded.Demo).toBe("kept")
+    expect(G.DemoDB).toEqual({ fromDisk = "kept", attached = true })
+    -- The other addon's come after its files.
+    expect(G.AtLoad.EarlyDB).toBe("nil")
+end
+"#,
+        )],
+    );
+    let (ok, out) = test(dir.path(), &[]);
+    assert!(ok, "{out}");
+    assert!(out.contains("1 passed, 0 failed"), "{out}");
+    // A mock's assignment is on disk before the first login only.
+    fs::create_dir_all(dir.path().join("tests/mocks")).unwrap();
+    fs::write(
+        dir.path().join("tests/mocks/saved.wowlua"),
+        "const G = _G :: any\nG.DemoDB = { fromDisk = \"demo\" }\n",
+    )
+    .unwrap();
+    let (ok, out) = test(dir.path(), &[]);
+    assert!(ok, "{out}");
+    assert!(out.contains("1 passed, 0 failed"), "{out}");
+}
+
 /// The addon's own files, the test files and the runtime are named as the
 /// client names them too (`Interface/AddOns/Demo/src/main.lua`): stacks
 /// and error messages carry those names, and the failures show the source

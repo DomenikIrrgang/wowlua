@@ -118,6 +118,12 @@ end
 What every test file's login should find belongs in a file in `tests/mocks/`
 (they load before your addon) or in a [world profile](#world-profiles).
 
+Saved variables load as in the game: your addon's files run first, then the
+saved tables replace whatever the files put there, then `ADDON_LOADED` fires.
+`MyAddonDB = MyAddonDB or {}` at the top of a file gets a new, empty table, and
+defaults or functions attached to it there are gone by `ADDON_LOADED`. Set them
+in `@onLoad`, use `wowlua:saved`, or set `addon.load-saved-variables-first`.
+
 > [!TIP]
 > Matchers are typed. `expect(count).toBe("3")` is a compile error when
 > `count` is a number, and a spy's `toHaveBeenCalledWith` is checked against
@@ -528,7 +534,8 @@ older `power`, `maxPower` and `powerType` are the shown power's. In a test,
 `UNIT_POWER_UPDATE` with its token.
 
 The profile is applied before your addon loads, so the addon finds the
-target already there, as after a login. A unit with `"player": true` is
+target already there, as after a login. Only its `savedVariables` come later,
+once your addon's files have run, as in the game. A unit with `"player": true` is
 another player, online and accepting your invitations: an invite brings them
 into your party a moment later, so you can test party and raid frames. With
 Blizzard's UI loaded (`test.blizzard-ui`), `mock.slash("/invite Jaina

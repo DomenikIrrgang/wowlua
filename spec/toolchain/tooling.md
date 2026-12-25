@@ -68,7 +68,7 @@ For each test file and flavor, the runner:
    manifest's `test.addons` (below),
 3. loads the rest of the **whole addon** in its computed load order,
    compiled with the `test` profile (exactly as the generated TOC would load
-   it, XML included, as the addon's code),
+   it, XML included, as the addon's code), then its saved variables (below),
 4. unless the file opted out, fires the lifecycle: `ADDON_LOADED` for each
    of the `test.addons` loaded and then for the addon, `PLAYER_LOGIN`, and
    `PLAYER_ENTERING_WORLD` (`isInitialLogin = true`),
@@ -94,6 +94,19 @@ drops without a report (a `secureexecuterange` callback's: no error handler
 hears it, the next entries still run) fails the test or the file too, though
 `mock.errors()` does not list it: the code failed. The addon's
 `Bindings.xml` is read before its files load, as the client does.
+
+Saved variables load as in the client (decision T676): an addon's files run
+without them, then the saved ones replace what the files set, before its
+`ADDON_LOADED` and before the next addon's files; an addon with
+`## LoadSavedVariablesFirst: 1` has them before its files run, a
+load-on-demand one loads them when it loads. The world profile's
+`savedVariables` and what the project mocks assign to a variable some
+addon's TOC saves are what is on disk; a mock sees them as globals while it
+loads, a file of the addon it imports does not. A name no TOC saves is a
+global from the start. After `mock.reloadUI()` only what the last session
+saved is on disk (a variable set to nil is gone, one of an addon that never
+loaded stays); a file with `lifecycle = "manual"` gets it at its
+`mock.login()`, over what it prepared again.
 
 Every file loads with the name the client gives an addon's file,
 `Interface/AddOns/<Name>/` and its path in the AddOn folder
@@ -340,7 +353,7 @@ end
 profile describes: `config({ profile = "stormwind" })` (a literal, read
 before anything loads) or `test.profile` of the manifest names
 `tests/profiles/<name>.json`, applied through the controls above before the
-addon loads:
+addon loads (its `savedVariables` once the addon's files have run, §16.1.2):
 
 ```json
 {

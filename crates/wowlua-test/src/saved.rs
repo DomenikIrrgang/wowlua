@@ -10,6 +10,7 @@
 //!
 //! Unverified: a table inside itself (left out here).
 
+use wowlua_engine::bindings;
 use wowlua_vm::{TableRef, Value, Vm};
 
 /// A saved value.
@@ -19,20 +20,6 @@ pub enum Saved {
     Num(f64),
     Str(Vec<u8>),
     Table(Vec<(Saved, Saved)>),
-}
-
-/// The variables a TOC saves (`SavedVariables`, `SavedVariablesPerCharacter`,
-/// each directive possibly repeated).
-pub fn names(toc: &wowlua_toc::ParsedToc) -> Vec<String> {
-    toc.directives
-        .iter()
-        .filter(|d| {
-            d.key.eq_ignore_ascii_case("SavedVariables")
-                || d.key.eq_ignore_ascii_case("SavedVariablesPerCharacter")
-        })
-        .flat_map(|d| d.value.split(',').map(|n| n.trim().to_string()))
-        .filter(|n| !n.is_empty())
-        .collect()
 }
 
 /// A number as the client writes it: 16 significant digits.
@@ -73,12 +60,13 @@ fn capture_value(vm: &Vm, v: Value, path: &mut Vec<TableRef>) -> Option<Saved> {
     }
 }
 
-/// The variables' values in `vm` (unset ones left out).
+/// The variables' values in `vm` (unset ones left out): the globals, or
+/// what is still on disk of an addon that has not loaded (one on demand).
 pub fn capture(vm: &mut Vm, names: &[String]) -> Vec<(String, Saved)> {
     names
         .iter()
         .filter_map(|name| {
-            let v = vm.get_global(name);
+            let v = bindings::unloaded_saved(vm, name).unwrap_or_else(|| vm.get_global(name));
             capture_value(vm, v, &mut Vec::new()).map(|s| (name.clone(), s))
         })
         .collect()
@@ -101,13 +89,40 @@ fn restore_value(vm: &mut Vm, s: &Saved) -> Value {
     }
 }
 
-/// Sets the saved variables in `vm`, as the client does before the addon's
-/// `ADDON_LOADED`.
-pub fn restore(vm: &mut Vm, saved: &[(String, Saved)]) {
-    for (name, s) in saved {
-        let v = restore_value(vm, s);
-        vm.set_global(name, v);
+/// Puts what a reload kept on `vm`'s disk, in place of the variables there
+/// (the world profile's and the mocks': an earlier login's).
+pub fn restore(vm: &mut Vm, names: &[String], saved: &[(String, Saved)]) {
+    for name in names {
+        let v = match saved.iter().find(|(n, _)| n == name) {
+            Some((_, s)) => restore_value(vm, s),
+            None => Value::Nil,
+        };
+        bindings::put_saved(vm, name, v);
     }
+}
+
+/// Runs `f`, code beside the addons (the world profile, a mock), with the
+/// saved variables (`names`) on disk as globals. What it leaves in them is
+/// on disk after it, and the globals are as the addons' files left them.
+pub fn on_disk<T>(vm: &mut Vm, names: &[String], f: impl FnOnce(&mut Vm) -> T) -> T {
+    let mut before = Vec::new();
+    for name in names {
+        before.push(vm.get_global(name));
+        if let Some(v) = bindings::unloaded_saved(vm, name) {
+            vm.set_global(name, v);
+        }
+    }
+    let result = f(vm);
+    for (name, before) in names.iter().zip(before) {
+        let now = vm.get_global(name);
+        if !now.raw_eq(before) {
+            bindings::put_saved(vm, name, now);
+            vm.set_global(name, before);
+        } else if bindings::unloaded_saved(vm, name).is_some() {
+            bindings::put_saved(vm, name, Value::Nil);
+        }
+    }
+    result
 }
 
 #[cfg(test)]

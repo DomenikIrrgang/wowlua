@@ -2,6 +2,12 @@
 
 All notable changes to wowlua. Each minor version closes a milestone of the [roadmap](spec/roadmap.md).
 
+## Unreleased
+
+### Fixed
+
+- Tests: saved variables load when the game loads them, after your addon's files have run and just before its `ADDON_LOADED`. A world profile's were there before the first file, so defaults or functions a file attached at its top level (`MyDB = MyDB or {}`, then `MyDB.reset = …`) survived in every test and were gone in the game; now such a test fails as the game does. Set them in `@onLoad` instead. The same goes for what `tests/mocks/` puts in a saved variable, for `test.addons` (an on-demand one's load when it does) and after `mock.reloadUI()`, where `addon.load-saved-variables-first` now works too (#324).
+
 ## 0.13.18 (2026-12-22)
 
 ### Changed
