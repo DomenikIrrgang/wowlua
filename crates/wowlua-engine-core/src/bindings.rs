@@ -11,13 +11,14 @@
 //! test loads (`test.addons`, [`add_user_addon`]) are known the same way:
 //! those loaded at startup get their `ADDON_LOADED` at login, before the
 //! addon under test's; a load-on-demand one's files load with
-//! `C_AddOns.LoadAddOn`, after its dependencies.
+//! `C_AddOns.LoadAddOn`, after its dependencies. Each loads its saved
+//! variables once its files have run ([`load_saved`]).
 //!
 //! Unverified: `GetBinding`'s results beyond the command and keys, and the
 //! addons' reasons and security strings.
 
 use wowlua_vm::stdlib::Ret;
-use wowlua_vm::{NativeCall, NativeFn, TableRef, Value, Vm};
+use wowlua_vm::{NativeCall, NativeFn, Slot, TableRef, Value, Vm};
 
 use crate::{engine, engine_mut, widgets};
 
@@ -55,6 +56,10 @@ pub struct Addon {
     pub at_login: bool,
     /// The addon under test, whose `ADDON_LOADED` the login tells itself.
     pub own: bool,
+    /// The variables its TOC saves, and whether they load before its files
+    /// (`LoadSavedVariablesFirst`).
+    pub saved: Vec<String>,
+    pub saved_first: bool,
 }
 
 /// An addon folder's files: its folder, TOC, addon table and whether it
@@ -110,6 +115,9 @@ pub struct Bindings {
     /// The modified clicks (`<ModifiedClick action default>`): action,
     /// key (`SHIFT`, `ALT-CTRL`, `NONE`).
     pub modified_clicks: Vec<(String, String)>,
+    /// The saved variables whose addon has not loaded them yet: name and
+    /// value ([`load_saved`]).
+    pub saved: Vec<(String, Value)>,
 }
 
 fn string(vm: &mut Vm, v: Value) -> Option<String> {
@@ -549,6 +557,8 @@ pub fn define_addon(vm: &mut Vm, c: NativeCall) -> Ret {
         deps: Vec::new(),
         at_login: false,
         own: false,
+        saved: Vec::new(),
+        saved_first: false,
     });
     Ok(vec![])
 }
@@ -572,6 +582,8 @@ pub fn add_user_addon(vm: &mut Vm, addon: &crate::ui::UserAddon, table: Value, b
         deps: addon.deps.clone(),
         at_login: !addon.on_demand,
         own: false,
+        saved: addon.saved.clone(),
+        saved_first: addon.saved_first,
     });
 }
 
@@ -582,6 +594,61 @@ pub fn add_own_addon(vm: &mut Vm, addon: &crate::ui::UserAddon, table: Value, bi
     if let Some(a) = engine_mut(vm).world.bindings.addons.last_mut() {
         a.at_login = true;
         a.own = true;
+    }
+}
+
+/// The value a saved variable has on disk while its addon has not loaded
+/// it yet.
+pub fn unloaded_saved(vm: &Vm, name: &str) -> Option<Value> {
+    let saved = &engine(vm).world.bindings.saved;
+    saved.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+}
+
+/// Gives a saved variable its value on disk (nil: none), for its addon to
+/// load.
+pub fn put_saved(vm: &mut Vm, name: &str, value: Value) {
+    let saved = &mut engine_mut(vm).world.bindings.saved;
+    saved.retain(|(n, _)| n != name);
+    if !value.is_nil() {
+        saved.push((name.to_string(), value));
+        widgets::keep(vm, value);
+    }
+}
+
+/// `addon` loads its saved variables (`names`) from disk: globals now,
+/// over what its files set, and the addon's own (its taint). The client
+/// does it once the addon's files have run, just before its `ADDON_LOADED`,
+/// or before them with `LoadSavedVariablesFirst`. Those loaded already, or
+/// not on disk, stay as they are.
+pub fn load_saved(vm: &mut Vm, addon: &str, names: &[String]) {
+    for name in names {
+        let saved = &mut engine_mut(vm).world.bindings.saved;
+        let Some(i) = saved.iter().position(|(n, _)| n == name) else {
+            continue;
+        };
+        let (_, value) = saved.remove(i);
+        let slot = Slot {
+            t: vm.taint_named(addon),
+            ..Slot::secure(value)
+        };
+        let (globals, key) = (vm.globals, vm.str(name));
+        let _ = vm.heap.table_mut(globals).set_slot(key, slot);
+    }
+}
+
+/// The addons loaded at startup load the saved variables they have not yet
+/// (a login the caller held them back for).
+pub fn load_startup_saved(vm: &mut Vm) {
+    let addons: Vec<(String, Vec<String>)> = engine(vm)
+        .world
+        .bindings
+        .addons
+        .iter()
+        .filter(|a| a.at_login)
+        .map(|a| (a.name.clone(), a.saved.clone()))
+        .collect();
+    for (addon, names) in addons {
+        load_saved(vm, &addon, &names);
     }
 }
 
@@ -928,6 +995,13 @@ pub fn load_defined(vm: &mut Vm, name: &str) -> Option<bool> {
         .as_ref()
         .map(|f| (f.dir.clone(), f.toc.clone(), f.table, f.bindings));
     let mut bindings = false;
+    let (saved, saved_first) = {
+        let a = &engine(vm).world.bindings.addons[i];
+        (a.saved.clone(), a.saved_first)
+    };
+    if saved_first {
+        load_saved(vm, &real, &saved);
+    }
     if let Some((dir, toc, table, has)) = files {
         bindings = has;
         // Its files' errors reach the error handler, as the client's do
@@ -946,6 +1020,7 @@ pub fn load_defined(vm: &mut Vm, name: &str) -> Option<bool> {
             vm.call_from_engine(handler, &[message]);
         }
     }
+    load_saved(vm, &real, &saved);
     let n = vm.str(&real);
     widgets::fire_event(vm, "ADDON_LOADED", &[n, Value::Bool(bindings)]);
     Some(true)
